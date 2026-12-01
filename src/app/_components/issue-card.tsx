@@ -1,5 +1,6 @@
 import { MessageSquare } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { Typography } from "@/app/_components/typography";
 import {
@@ -37,6 +38,7 @@ type IssueCardProps = {
   issue: IssueCardIssue;
   showStoryPoints?: boolean;
   showSprint?: boolean;
+  dragHandle?: ReactNode;
 };
 
 const MAX_VISIBLE_ASSIGNEES = 3;
@@ -58,6 +60,7 @@ export function IssueCard({
   issue,
   showStoryPoints = true,
   showSprint = true,
+  dragHandle,
 }: IssueCardProps) {
   const sprintLabel =
     showSprint && issue.sprintNumber
@@ -78,12 +81,15 @@ export function IssueCard({
     >
       <Card size="sm" className="hover:ring-foreground/20 transition-colors">
         <CardContent className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline">
-              <span className="sr-only">Status: </span>
-              {formatStatus(issue.column)}
-            </Badge>
-            {sprintLabel && <Badge variant="secondary">{sprintLabel}</Badge>}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline">
+                <span className="sr-only">Status: </span>
+                {formatStatus(issue.column)}
+              </Badge>
+              {sprintLabel && <Badge variant="secondary">{sprintLabel}</Badge>}
+            </div>
+            {dragHandle}
           </div>
           <Typography variant="h6" as="h3" className="line-clamp-2 break-words">
             {issue.name}
