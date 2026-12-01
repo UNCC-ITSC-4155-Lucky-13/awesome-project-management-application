@@ -116,6 +116,21 @@ describe("storyRouter", () => {
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
+
+    it("rejects duplicate assignee IDs", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Duplicate assignee",
+          assigneeIds: ["test-user", "test-user"],
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Assignees must not be duplicated",
+      });
+    });
   });
 
   describe("update", () => {
