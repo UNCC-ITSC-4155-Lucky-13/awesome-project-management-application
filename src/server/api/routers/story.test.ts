@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { comments, projects, stories, user } from "@/server/db/schema";
+import {
+  comments,
+  projectMembers,
+  projects,
+  stories,
+  user,
+} from "@/server/db/schema";
 import {
   createTestCaller,
   db,
@@ -54,6 +60,11 @@ describe("storyRouter", () => {
         email: "user2@example.com",
         emailVerified: true,
       });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: assigneeId,
+        role: "member",
+      });
 
       const story = await createTestCaller().story.create({
         projectId: project.id,
@@ -78,6 +89,30 @@ describe("storyRouter", () => {
           projectId: project.id,
           name: "Bad Sprint",
           sprintNumber: "2026_1",
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects statuses that are not supported", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Invalid status",
+          column: "blocked",
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects assignees who are not project members", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Invalid assignee",
+          assigneeIds: ["not-a-project-member"],
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
@@ -193,6 +228,10 @@ describe("storyRouter", () => {
           emailVerified: true,
         },
       ]);
+      await db.insert(projectMembers).values([
+        { projectId: project.id, userId: "user-a", role: "member" },
+        { projectId: project.id, userId: "user-b", role: "member" },
+      ]);
 
       const story = await createTestCaller().story.create({
         projectId: project.id,
@@ -220,6 +259,11 @@ describe("storyRouter", () => {
         name: "C",
         email: "c@example.com",
         emailVerified: true,
+      });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-c",
+        role: "member",
       });
 
       const story = await createTestCaller().story.create({
@@ -299,6 +343,11 @@ describe("storyRouter", () => {
         name: "D",
         email: "d@example.com",
         emailVerified: true,
+      });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-d",
+        role: "member",
       });
 
       const story = await createTestCaller().story.create({
@@ -412,6 +461,11 @@ describe("storyRouter", () => {
         email: "filter@example.com",
         emailVerified: true,
       });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-filter",
+        role: "member",
+      });
 
       await createTestCaller().story.create({
         projectId: project.id,
@@ -440,6 +494,11 @@ describe("storyRouter", () => {
         email: "assigned-filter-25@example.com",
         emailVerified: true,
       });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-unassigned-filter-25",
+        role: "member",
+      });
 
       await createTestCaller().story.create({
         projectId: project.id,
@@ -467,6 +526,11 @@ describe("storyRouter", () => {
         email: "card@example.com",
         emailVerified: true,
         image: "https://example.com/avatar.png",
+      });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-card",
+        role: "member",
       });
 
       await createTestCaller().story.create({
@@ -622,6 +686,29 @@ describe("storyRouter", () => {
       const fetched = await createTestCaller().story.getById({ id: story.id });
       expect(fetched.name).toBe("Get Me");
       expect(fetched.assignees).toBeDefined();
+      expect(fetched.creator).toMatchObject({
+        id: testSession.user.id,
+        name: testSession.user.name,
+      });
+      expect(fetched.creator).not.toHaveProperty("email");
+    });
+
+    it("does not return a story when the route project does not match", async () => {
+      const project = await setupProject();
+      const otherProject = await createTestCaller().project.create({
+        name: "Other project",
+      });
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Private to its project",
+      });
+
+      await expect(
+        createTestCaller().story.getById({
+          id: story.id,
+          projectId: otherProject.id,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
     it("hides stories requested under a different project route", async () => {

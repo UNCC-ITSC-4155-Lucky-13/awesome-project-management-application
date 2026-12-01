@@ -1,11 +1,22 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { PlusIcon } from "lucide-react";
+
 import { api } from "@/trpc/react";
 import { Spinner } from "@/components/ui/spinner";
 import { Typography } from "@/app/_components/typography";
 import { BoardLayout } from "@/app/_components/board-layout";
 import { IssueCard } from "@/app/_components/issue-card";
+import { IssueEditor } from "@/app/_components/issue-editor";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { RouterOutputs } from "@/trpc/react";
 import type { ViewConfiguration, ViewIssueField } from "@/server/db/schema";
 
@@ -22,6 +33,56 @@ function columnLabel(key: string) {
 }
 
 type Story = RouterOutputs["story"]["list"][number];
+type Member = RouterOutputs["member"]["list"][number];
+type Sprint = RouterOutputs["sprint"]["listSprints"][number];
+type CreateContext = { column?: string; sprintNumber?: string };
+
+function CreateIssueDialog({
+  projectId,
+  context,
+  statusOptions,
+  members,
+  sprints,
+  onClose,
+}: {
+  projectId: string;
+  context: CreateContext | null;
+  statusOptions: string[];
+  members: Member[];
+  sprints: Sprint[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={context !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      {context && (
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Create issue</DialogTitle>
+            <DialogDescription>Add an issue to this project.</DialogDescription>
+          </DialogHeader>
+          <IssueEditor
+            key={`${context.column ?? ""}:${context.sprintNumber ?? ""}`}
+            projectId={projectId}
+            initialValues={{
+              column: context.column ?? "backlog",
+              sprintNumber: context.sprintNumber,
+            }}
+            statusOptions={statusOptions}
+            members={members}
+            sprints={sprints}
+            onSaved={onClose}
+            onCancel={onClose}
+          />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
 
 function assigneeKey(story: Story) {
   if (story.assignees.length === 0) return "__none__";
@@ -60,6 +121,9 @@ export function ViewRenderer({
   projectId: string;
   configuration: ViewConfiguration;
 }) {
+  const [createContext, setCreateContext] = useState<CreateContext | null>(
+    null,
+  );
   const {
     data: stories,
     isLoading,
@@ -88,9 +152,11 @@ export function ViewRenderer({
       return params;
     }, [projectId, configuration]),
   );
-  const { data: members = [], error: membersError } = api.member.list.useQuery({
-    projectId,
-  });
+  const {
+    data: members = [],
+    error: membersError,
+    isLoading: membersLoading,
+  } = api.member.list.useQuery({ projectId });
   const {
     data: sprints = [],
     isLoading: sprintsLoading,
@@ -154,6 +220,38 @@ export function ViewRenderer({
 
   const statusColumns =
     grouping === "status" ? configuredColumns : DEFAULT_COLUMNS;
+  const statusOptions =
+    grouping === "status" ? configuredColumns : DEFAULT_COLUMNS;
+
+  const filteredStatus =
+    configuration.filters?.column ?? configuration.filters?.status;
+  const filteredSprint = configuration.filters?.sprintNumber;
+  const createDefaultContext: CreateContext = {
+    ...(filteredStatus ? { column: filteredStatus } : {}),
+    ...(filteredSprint ? { sprintNumber: filteredSprint } : {}),
+  };
+  const openCreate = () => setCreateContext(createDefaultContext);
+  const openCreateForCell = (columnKey?: string, rowKey?: string) => {
+    const column =
+      grouping === "status"
+        ? columnKey
+        : rowSplit === "status"
+          ? rowKey
+          : filteredStatus;
+    const sprint =
+      grouping === "sprint"
+        ? columnKey
+        : rowSplit === "sprint"
+          ? rowKey
+          : filteredSprint;
+
+    setCreateContext({
+      ...(column ? { column } : {}),
+      ...(sprint && sprint !== "__unscheduled__"
+        ? { sprintNumber: sprint }
+        : {}),
+    });
+  };
   const sprintOptions = useMemo(
     () => [
       ...new Set([
@@ -199,7 +297,7 @@ export function ViewRenderer({
     [grouping, members, rowSplit, sprintOptions, statusColumns, storyList],
   );
 
-  if (isLoading || sprintsLoading) {
+  if (isLoading || membersLoading || sprintsLoading) {
     return <Spinner className="mx-auto my-8" />;
   }
 
@@ -219,21 +317,67 @@ export function ViewRenderer({
 
   if (storyList.length === 0) {
     return (
-      <div className="text-muted-foreground flex flex-col items-center justify-center py-16 text-center">
-        <Typography variant="h3">No issues</Typography>
-        <p className="mt-2 text-sm">
-          No issues match this view&apos;s configuration.
-        </p>
-      </div>
+      <>
+        <div className="text-muted-foreground flex flex-col items-center justify-center gap-3 py-16 text-center">
+          <Typography variant="h3">No issues</Typography>
+          <p className="text-sm">
+            No issues match this view&apos;s configuration.
+          </p>
+          <Button onClick={openCreate}>
+            <PlusIcon aria-hidden />
+            Create issue
+          </Button>
+        </div>
+        <CreateIssueDialog
+          projectId={projectId}
+          context={createContext}
+          statusOptions={statusOptions}
+          members={members}
+          sprints={sprints}
+          onClose={() => setCreateContext(null)}
+        />
+      </>
     );
   }
 
   return (
-    <BoardLayout
-      columns={columnDefinitions}
-      rows={rows}
-      renderCell={renderCell}
-      className="min-h-0"
-    />
+    <>
+      <div className="mb-3 flex justify-end">
+        <Button size="sm" onClick={openCreate}>
+          <PlusIcon aria-hidden />
+          Create issue
+        </Button>
+      </div>
+      <BoardLayout
+        columns={columnDefinitions}
+        rows={rows}
+        renderCell={(columnKey, rowKey) => {
+          const cell = renderCell(columnKey, rowKey);
+          return (
+            <div className="flex flex-col gap-2">
+              {cell}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-start"
+                onClick={() => openCreateForCell(columnKey, rowKey)}
+              >
+                <PlusIcon aria-hidden />
+                Add issue
+              </Button>
+            </div>
+          );
+        }}
+        className="min-h-0"
+      />
+      <CreateIssueDialog
+        projectId={projectId}
+        context={createContext}
+        statusOptions={statusOptions}
+        members={members}
+        sprints={sprints}
+        onClose={() => setCreateContext(null)}
+      />
+    </>
   );
 }
