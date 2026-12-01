@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { ProjectDetailsFields } from "@/app/_components/project-details-fields";
-import { SprintFields } from "@/app/_components/sprint-fields";
+import { ProjectDetailsFields } from "./project-details-fields";
+import { SprintFields } from "./sprint-fields";
 import { Typography } from "@/app/_components/typography";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -26,15 +26,15 @@ import {
 } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  validateDetails,
-  validateSprints,
-  type FieldErrors,
-  type ProjectFormValues,
-} from "@/lib/project-form";
 import { recoveryPath } from "@/lib/project-navigation";
 import { api } from "@/trpc/react";
-import { projectFormValues, projectUpdateInput } from "./settings-form-state";
+import {
+  projectFormValues,
+  projectUpdateInput,
+  validateSettings,
+  type FieldErrors,
+  type ProjectFormValues,
+} from "./settings-form-state";
 
 export function ProjectSettings({ projectId }: { projectId: string }) {
   const router = useRouter();
@@ -95,7 +95,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
 
   function save(confirmed = false) {
     if (!project.data || !values || busy || !canEdit) return;
-    const found = { ...validateDetails(values), ...validateSprints(values) };
+    const found = validateSettings(values);
     setErrors(found);
     if (Object.keys(found).length) return;
     if (project.data.sprintStartDate && !values.sprintsEnabled && !confirmed) {

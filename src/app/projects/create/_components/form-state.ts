@@ -8,7 +8,7 @@ import {
 import type { RouterInputs } from "@/trpc/react";
 import { parseLocalDate } from "@/lib/local-date";
 
-export type ProjectFormValues = {
+export type OnboardingValues = {
   name: string;
   description: string;
   sprintsEnabled: boolean;
@@ -16,9 +16,9 @@ export type ProjectFormValues = {
   sprintDurationWeeks: string; // Kept as text so the field can be edited freely.
 };
 
-export type FieldErrors = Partial<Record<keyof ProjectFormValues, string>>;
+export type FieldErrors = Partial<Record<keyof OnboardingValues, string>>;
 
-export const initialValues: ProjectFormValues = {
+export const initialValues: OnboardingValues = {
   name: "",
   description: "",
   sprintsEnabled: false,
@@ -28,7 +28,7 @@ export const initialValues: ProjectFormValues = {
 
 function collectErrors(
   error: z.ZodError,
-  fieldFor: (path: PropertyKey | undefined) => keyof ProjectFormValues,
+  fieldFor: (path: PropertyKey | undefined) => keyof OnboardingValues,
 ): FieldErrors {
   const errors: FieldErrors = {};
   for (const issue of error.issues) {
@@ -38,7 +38,7 @@ function collectErrors(
   return errors;
 }
 
-export function validateDetails(values: ProjectFormValues): FieldErrors {
+export function validateDetails(values: OnboardingValues): FieldErrors {
   const result = projectDetailsSchema.safeParse({
     name: values.name,
     description: values.description,
@@ -49,7 +49,7 @@ export function validateDetails(values: ProjectFormValues): FieldErrors {
   );
 }
 
-export function validateSprints(values: ProjectFormValues): FieldErrors {
+export function validateSprints(values: OnboardingValues): FieldErrors {
   const result = sprintSetupSchema.safeParse(
     values.sprintsEnabled
       ? {
@@ -66,7 +66,7 @@ export function validateSprints(values: ProjectFormValues): FieldErrors {
 }
 
 export function toCreateInput(
-  values: ProjectFormValues,
+  values: OnboardingValues,
 ): RouterInputs["project"]["create"] {
   const description = values.description.trim();
   return {

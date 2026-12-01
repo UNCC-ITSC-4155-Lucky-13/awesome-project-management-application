@@ -22,11 +22,11 @@ import {
   validateDetails,
   validateSprints,
   type FieldErrors,
-  type ProjectFormValues,
-} from "@/lib/project-form";
-import { ProjectDetailsFields } from "@/app/_components/project-details-fields";
+  type OnboardingValues,
+} from "./form-state";
+import { ProjectDetailsStep } from "./project-details-step";
 import { ReviewStep } from "./review-step";
-import { SprintFields } from "@/app/_components/sprint-fields";
+import { SprintSetupStep } from "./sprint-setup-step";
 
 const STEPS = [
   { title: "Project details", description: "Name your project." },
@@ -38,7 +38,7 @@ export function ProjectOnboarding() {
   const router = useRouter();
   const utils = api.useUtils();
   const [step, setStep] = useState(0);
-  const [values, setValues] = useState<ProjectFormValues>(initialValues);
+  const [values, setValues] = useState<OnboardingValues>(initialValues);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const createProject = api.project.create.useMutation({
@@ -51,11 +51,11 @@ export function ProjectOnboarding() {
   // while the redirect is in flight.
   const submitting = createProject.isPending || createProject.isSuccess;
 
-  function change(changes: Partial<ProjectFormValues>) {
+  function change(changes: Partial<OnboardingValues>) {
     setValues((current) => ({ ...current, ...changes }));
     setErrors((current) => {
       const next = { ...current };
-      for (const key of Object.keys(changes) as (keyof ProjectFormValues)[]) {
+      for (const key of Object.keys(changes) as (keyof OnboardingValues)[]) {
         delete next[key];
       }
       return next;
@@ -93,14 +93,14 @@ export function ProjectOnboarding() {
       </CardHeader>
       <CardContent className="space-y-4">
         {step === 0 && (
-          <ProjectDetailsFields
+          <ProjectDetailsStep
             values={values}
             errors={errors}
             onChange={change}
           />
         )}
         {step === 1 && (
-          <SprintFields values={values} errors={errors} onChange={change} />
+          <SprintSetupStep values={values} errors={errors} onChange={change} />
         )}
         {isReview && <ReviewStep values={values} />}
         {createProject.isError && (

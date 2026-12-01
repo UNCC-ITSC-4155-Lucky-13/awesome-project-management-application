@@ -7,7 +7,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { FieldErrors, ProjectFormValues } from "@/lib/project-form";
+import type { FieldErrors, ProjectFormValues } from "./settings-form-state";
 
 export function ProjectDetailsFields({
   values,

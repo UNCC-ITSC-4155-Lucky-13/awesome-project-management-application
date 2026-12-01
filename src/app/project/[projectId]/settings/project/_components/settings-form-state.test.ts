@@ -1,18 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatLocalDate, parseLocalDate } from "./local-date";
-import {
-  initialValues,
-  toCreateInput,
-  validateDetails,
-  validateSprints,
-} from "./project-form";
-import { sprintSetupSchema } from "./project-schemas";
+import { formatLocalDate, parseLocalDate } from "@/lib/local-date";
+import { sprintSetupSchema } from "@/lib/project-schemas";
+import type { RouterOutputs } from "@/trpc/react";
 import {
   projectFormValues,
   projectUpdateInput,
-} from "@/app/project/[projectId]/settings/project/_components/settings-form-state";
-import type { RouterOutputs } from "@/trpc/react";
+  validateSettings,
+  type ProjectFormValues,
+} from "./settings-form-state";
+
+const initialValues: ProjectFormValues = {
+  name: "Apollo",
+  description: "",
+  sprintsEnabled: false,
+  sprintStartDate: "",
+  sprintDurationWeeks: "2",
+};
 
 const project: RouterOutputs["project"]["getById"] = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -28,7 +32,7 @@ const project: RouterOutputs["project"]["getById"] = {
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe("project form dates", () => {
+describe("settings dates", () => {
   it.each([
     ["America/New_York", "2026-03-08", "2026-03-08T05:00:00.000Z"],
     ["America/New_York", "2026-03-09", "2026-03-09T04:00:00.000Z"],
@@ -46,9 +50,6 @@ describe("project form dates", () => {
     };
     expect(parseLocalDate(date).toISOString()).toBe(instant);
     expect(formatLocalDate(new Date(instant))).toBe(date);
-    expect(toCreateInput(values).settings?.sprintStartDate?.toISOString()).toBe(
-      instant,
-    );
     expect(
       projectUpdateInput(
         project,
@@ -80,7 +81,7 @@ describe("project form dates", () => {
 
   it("accepts leap day in a leap year", () => {
     expect(
-      validateSprints({
+      validateSettings({
         ...initialValues,
         sprintsEnabled: true,
         sprintStartDate: "2028-02-29",
@@ -89,15 +90,17 @@ describe("project form dates", () => {
   });
 });
 
-describe("project form submissions", () => {
-  it("shares required-field and duration validation", () => {
-    expect(validateDetails(initialValues)).toHaveProperty("name");
-    expect(validateSprints(initialValues)).toEqual({});
+describe("settings submissions", () => {
+  it("uses the shared required-field and duration rules", () => {
+    expect(validateSettings({ ...initialValues, name: " " })).toHaveProperty(
+      "name",
+    );
+    expect(validateSettings(initialValues)).toEqual({});
     expect(
-      validateSprints({ ...initialValues, sprintsEnabled: true }),
+      validateSettings({ ...initialValues, sprintsEnabled: true }),
     ).toHaveProperty("sprintStartDate");
     expect(
-      validateSprints({
+      validateSettings({
         ...initialValues,
         sprintsEnabled: true,
         sprintStartDate: "2026-11-02",
@@ -115,11 +118,6 @@ describe("project form submissions", () => {
     expect(projectUpdateInput(project, values, "current").settings).toEqual({
       name: "Apollo",
       description: null,
-    });
-    expect(toCreateInput(values)).toMatchObject({
-      name: "Apollo",
-      description: undefined,
-      settings: { sprintStartDate: null },
     });
   });
 
