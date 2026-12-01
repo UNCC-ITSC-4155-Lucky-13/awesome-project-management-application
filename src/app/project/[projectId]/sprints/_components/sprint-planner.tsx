@@ -112,7 +112,7 @@ function StatusColumn({
         event.dataTransfer.dropEffect = "move";
       }}
       onDrop={onDrop}
-      className={`min-h-32 rounded-xl border border-dashed p-3 transition-colors ${
+      className={`min-h-32 rounded-xl border border-dashed p-3 pb-5 transition-colors ${
         dropTarget ? "border-primary bg-primary/5" : "border-border"
       }`}
     >
@@ -122,17 +122,14 @@ function StatusColumn({
         </Typography>
         <Badge variant="secondary">{issues.length}</Badge>
       </div>
-      <div
-        role="region"
-        aria-label={`${label} issues`}
-        tabIndex={0}
-        className="flex min-w-0 gap-3 overflow-x-auto pb-3"
-      >
+      <div className="space-y-3">
         {issues.length > 0 ? (
           issues.map((issue) => (
-            <div key={issue.id} className="w-64 shrink-0">
-              <PlannerIssue issue={issue} moving={movingId === issue.id} />
-            </div>
+            <PlannerIssue
+              key={issue.id}
+              issue={issue}
+              moving={movingId === issue.id}
+            />
           ))
         ) : (
           <Typography variant="caption">Drop issues here</Typography>
@@ -200,35 +197,31 @@ function SprintSection({
         </CardHeader>
         <CardContent
           role="region"
-          aria-label="Sprint status columns"
+          aria-label="Sprint status categories"
           tabIndex={0}
           className="w-full min-w-0 overflow-x-auto pt-4 pb-4"
         >
-          <div className="flex w-full gap-4">
+          <div className="grid w-full grid-cols-[repeat(4,minmax(16rem,1fr))] gap-4">
             {STATUS_COLUMNS.map((column) => {
               const columnIssues = issues.filter(
                 (issue) => issue.column === column.value,
               );
               const target = `${sprint.sprintNumber}:${column.value}`;
               return (
-                <div key={column.value} className="min-w-[16rem] flex-1">
-                  <StatusColumn
-                    label={column.label}
-                    issues={columnIssues}
-                    movingId={movingId}
-                    dropTarget={dropTarget === target ? target : null}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      const issueId = event.dataTransfer.getData("text/plain");
-                      const issue = allIssues.find(
-                        (item) => item.id === issueId,
-                      );
-                      setDropTarget(null);
-                      if (issue)
-                        onMove(issue, sprint.sprintNumber, column.value);
-                    }}
-                  />
-                </div>
+                <StatusColumn
+                  key={column.value}
+                  label={column.label}
+                  issues={columnIssues}
+                  movingId={movingId}
+                  dropTarget={dropTarget === target ? target : null}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const issueId = event.dataTransfer.getData("text/plain");
+                    const issue = allIssues.find((item) => item.id === issueId);
+                    setDropTarget(null);
+                    if (issue) onMove(issue, sprint.sprintNumber, column.value);
+                  }}
+                />
               );
             })}
           </div>
