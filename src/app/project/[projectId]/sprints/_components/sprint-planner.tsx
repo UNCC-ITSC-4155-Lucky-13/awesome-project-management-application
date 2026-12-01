@@ -23,7 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatSprintLabel } from "@/lib/sprint";
+import { toast } from "@/components/ui/toast";
+import { formatSprintLabel, getInclusiveSprintEndDate } from "@/lib/sprint";
 import { api, type RouterOutputs } from "@/trpc/react";
 
 type Story = RouterOutputs["story"]["list"][number];
@@ -121,14 +122,17 @@ function StatusColumn({
         </Typography>
         <Badge variant="secondary">{issues.length}</Badge>
       </div>
-      <div className="space-y-3">
+      <div
+        role="region"
+        aria-label={`${label} issues`}
+        tabIndex={0}
+        className="flex min-w-0 gap-3 overflow-x-auto pb-3"
+      >
         {issues.length > 0 ? (
           issues.map((issue) => (
-            <PlannerIssue
-              key={issue.id}
-              issue={issue}
-              moving={movingId === issue.id}
-            />
+            <div key={issue.id} className="w-64 shrink-0">
+              <PlannerIssue issue={issue} moving={movingId === issue.id} />
+            </div>
           ))
         ) : (
           <Typography variant="caption">Drop issues here</Typography>
@@ -184,7 +188,8 @@ function SprintSection({
                 {label}
               </Typography>
               <Typography variant="caption">
-                {formatDate(sprint.startDate)} - {formatDate(sprint.endDate)}
+                {formatDate(sprint.startDate)} -{" "}
+                {formatDate(getInclusiveSprintEndDate(sprint.endDate))}
               </Typography>
             </div>
             <div className="flex gap-2">
@@ -193,29 +198,40 @@ function SprintSection({
             </div>
           </div>
         </CardHeader>
-        <CardContent className="grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4 pt-4">
-          {STATUS_COLUMNS.map((column) => {
-            const columnIssues = issues.filter(
-              (issue) => issue.column === column.value,
-            );
-            const target = `${sprint.sprintNumber}:${column.value}`;
-            return (
-              <StatusColumn
-                key={column.value}
-                label={column.label}
-                issues={columnIssues}
-                movingId={movingId}
-                dropTarget={dropTarget === target ? target : null}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const issueId = event.dataTransfer.getData("text/plain");
-                  const issue = allIssues.find((item) => item.id === issueId);
-                  setDropTarget(null);
-                  if (issue) onMove(issue, sprint.sprintNumber, column.value);
-                }}
-              />
-            );
-          })}
+        <CardContent
+          role="region"
+          aria-label="Sprint status columns"
+          tabIndex={0}
+          className="w-full min-w-0 overflow-x-auto pt-4 pb-4"
+        >
+          <div className="flex w-full gap-4">
+            {STATUS_COLUMNS.map((column) => {
+              const columnIssues = issues.filter(
+                (issue) => issue.column === column.value,
+              );
+              const target = `${sprint.sprintNumber}:${column.value}`;
+              return (
+                <div key={column.value} className="min-w-[16rem] flex-1">
+                  <StatusColumn
+                    label={column.label}
+                    issues={columnIssues}
+                    movingId={movingId}
+                    dropTarget={dropTarget === target ? target : null}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const issueId = event.dataTransfer.getData("text/plain");
+                      const issue = allIssues.find(
+                        (item) => item.id === issueId,
+                      );
+                      setDropTarget(null);
+                      if (issue)
+                        onMove(issue, sprint.sprintNumber, column.value);
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </CardContent>
       </Card>
     </section>
@@ -257,6 +273,17 @@ export function SprintPlanner() {
     column = issue.column,
   ) => {
     if (issue.sprintNumber === sprintNumber && issue.column === column) return;
+    const targetSprint = sprints.find(
+      (sprint) => sprint.sprintNumber === sprintNumber,
+    );
+    if (targetSprint && isPastSprint(targetSprint)) {
+      toast.add({
+        type: "error",
+        title: "Cannot move issue",
+        description: "You can't move issues to a past sprint.",
+      });
+      return;
+    }
     setMovingId(issue.id);
     setMoveError(null);
     try {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatSprintLabel } from "./sprint";
+import { formatSprintLabel, getInclusiveSprintEndDate } from "./sprint";
 
 describe("formatSprintLabel", () => {
   it("formats a sprint tag", () => {
@@ -17,4 +17,12 @@ describe("formatSprintLabel", () => {
       expect(formatSprintLabel(value)).toBeNull();
     },
   );
+});
+
+describe("getInclusiveSprintEndDate", () => {
+  it("returns the last included instant before the exclusive end", () => {
+    expect(getInclusiveSprintEndDate(new Date("2026-12-14T00:00:00Z"))).toEqual(
+      new Date("2026-12-13T23:59:59.999Z"),
+    );
+  });
 });

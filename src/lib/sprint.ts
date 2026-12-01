@@ -11,3 +11,6 @@ export const formatSprintLabel = (sprintNumber: string) => {
   const [, year, number] = match;
   return `Sprint ${Number(number)}, ${year}`;
 };
+
+export const getInclusiveSprintEndDate = (exclusiveEndDate: Date) =>
+  new Date(exclusiveEndDate.getTime() - 1);
