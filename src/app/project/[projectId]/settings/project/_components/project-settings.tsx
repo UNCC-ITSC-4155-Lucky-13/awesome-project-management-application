@@ -3,8 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { ProjectDetailsFields } from "./project-details-fields";
-import { SprintFields } from "./sprint-fields";
 import { Typography } from "@/app/_components/typography";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -18,54 +16,40 @@ import {
 } from "@/components/ui/dialog";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
+  FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from "@/components/ui/field";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { recoveryPath } from "@/lib/project-navigation";
 import { api } from "@/trpc/react";
 import {
-  projectFormValues,
-  projectUpdateInput,
+  toSettingsValues,
+  toUpdateInput,
   validateSettings,
-  type FieldErrors,
-  type ProjectFormValues,
+  type SettingsErrors,
+  type SettingsValues,
 } from "./settings-form-state";
 
 export function ProjectSettings({ projectId }: { projectId: string }) {
   const router = useRouter();
   const utils = api.useUtils();
   const project = api.project.getById.useQuery({ projectId });
-  const [draft, setDraft] = useState<ProjectFormValues | null>(null);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [applyTo, setApplyTo] = useState<"current" | "next">("current");
-  const [confirmation, setConfirmation] = useState<"disable" | "delete" | null>(
+  const [draft, setDraft] = useState<SettingsValues | null>(null);
+  const [errors, setErrors] = useState<SettingsErrors>({});
+  const [confirming, setConfirming] = useState<"disable" | "delete" | null>(
     null,
   );
-  const [navigationError, setNavigationError] = useState(false);
-
-  async function leaveDeletedProject() {
-    setNavigationError(false);
-    try {
-      await utils.project.list.invalidate(undefined, { refetchType: "none" });
-      const remaining = await utils.project.list.fetch();
-      router.replace(recoveryPath(remaining));
-    } catch {
-      setNavigationError(true);
-    }
-  }
 
   const update = api.project.update.useMutation({
-    onSuccess: async (updated) => {
-      utils.project.getById.setData({ projectId }, (current) =>
-        current ? { ...current, ...updated } : current,
-      );
+    onSuccess: async () => {
       setDraft(null);
-      setConfirmation(null);
+      setConfirming(null);
       await Promise.all([
         utils.project.invalidate(),
         utils.story.invalidate(),
@@ -76,96 +60,55 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
   });
   const remove = api.project.delete.useMutation({
     onSuccess: async () => {
-      await leaveDeletedProject();
+      const remaining = await utils.project.list.fetch();
+      router.replace(recoveryPath(remaining));
     },
   });
-  const deleting = remove.isPending || remove.isSuccess;
-  const busy = update.isPending || deleting;
-  const canEdit =
-    project.data?.role === "owner" || project.data?.role === "admin";
-  const values =
-    draft ?? (project.data ? projectFormValues(project.data) : null);
 
-  function change(changes: Partial<ProjectFormValues>) {
-    if (!values || busy || !canEdit) return;
+  if (project.isError)
+    return (
+      <Typography role="alert">
+        Could not load project settings. {project.error.message}
+      </Typography>
+    );
+  if (!project.data)
+    return <Typography role="status">Loading project settings...</Typography>;
+
+  const saved = project.data;
+  const values = draft ?? toSettingsValues(saved);
+  const canEdit = saved.role === "owner" || saved.role === "admin";
+  const busy = update.isPending || remove.isPending || remove.isSuccess;
+  const locked = !canEdit || busy;
+
+  function change(changes: Partial<SettingsValues>) {
     setDraft({ ...values, ...changes });
     setErrors({});
     update.reset();
   }
 
   function save(confirmed = false) {
-    if (!project.data || !values || busy || !canEdit) return;
     const found = validateSettings(values);
     setErrors(found);
     if (Object.keys(found).length) return;
-    if (project.data.sprintStartDate && !values.sprintsEnabled && !confirmed) {
-      setConfirmation("disable");
-      return;
-    }
-    update.mutate(projectUpdateInput(project.data, values, applyTo));
-  }
-
-  if (deleting && remove.isSuccess) {
-    return (
-      <div className="space-y-3">
-        <Typography role="status">
-          Project deleted. Opening your remaining projects...
-        </Typography>
-        {navigationError && (
-          <>
-            <Typography role="alert">
-              The project was deleted, but your remaining projects could not be
-              loaded.
-            </Typography>
-            <Button onClick={() => void leaveDeletedProject()}>
-              Retry opening projects
-            </Button>
-          </>
-        )}
-      </div>
-    );
-  }
-  if (!project.data || !values) {
-    return project.isError ? (
-      <div className="space-y-3">
-        <Typography role="alert">
-          Could not load project settings. {project.error.message}
-        </Typography>
-        <Button
-          variant="outline"
-          disabled={project.isFetching}
-          onClick={() => void project.refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    ) : (
-      <Typography role="status">Loading project settings...</Typography>
-    );
+    if (saved.sprintStartDate && !values.sprintsEnabled && !confirmed)
+      return setConfirming("disable");
+    update.mutate(toUpdateInput(saved, values));
   }
 
   return (
     <>
-      {project.isError && (
-        <Typography role="alert" className="text-destructive">
-          Could not refresh settings. Your entered values are still here.{" "}
-          {project.error.message}
-        </Typography>
-      )}
       {!canEdit && (
         <Typography variant="caption">
-          You can view these settings. Only project owners and admins can change
-          them.
+          Only project owners and admins can change these settings.
         </Typography>
       )}
       <form
         noValidate
+        className="space-y-6"
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
-        className="space-y-6"
-        aria-busy={busy}
       >
         <Card>
           <CardHeader>
@@ -174,12 +117,33 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
             </Typography>
           </CardHeader>
           <CardContent>
-            <ProjectDetailsFields
-              values={values}
-              errors={errors}
-              onChange={change}
-              disabled={!canEdit || busy || confirmation !== null}
-            />
+            <FieldGroup>
+              <Field data-invalid={!!errors.name}>
+                <FieldLabel htmlFor="project-name">Project name</FieldLabel>
+                <Input
+                  id="project-name"
+                  value={values.name}
+                  maxLength={255}
+                  disabled={locked}
+                  aria-invalid={!!errors.name}
+                  onChange={(event) => change({ name: event.target.value })}
+                />
+                <FieldError>{errors.name}</FieldError>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="project-description">
+                  Description (optional)
+                </FieldLabel>
+                <Textarea
+                  id="project-description"
+                  value={values.description}
+                  disabled={locked}
+                  onChange={(event) =>
+                    change({ description: event.target.value })
+                  }
+                />
+              </Field>
+            </FieldGroup>
           </CardContent>
         </Card>
         <Card>
@@ -188,56 +152,68 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
               Sprint settings
             </Typography>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <SprintFields
-              values={values}
-              errors={errors}
-              onChange={change}
-              disabled={!canEdit || busy || confirmation !== null}
-            />
-            {canEdit && values.sprintsEnabled && project.data.currentSprint && (
-              <FieldSet disabled={busy || confirmation !== null}>
-                <FieldLegend>Apply schedule changes</FieldLegend>
-                <FieldDescription>
-                  Choose when the new cadence takes effect. Changing the
-                  schedule may move issues with conflicting sprint numbers to
-                  the backlog.
-                </FieldDescription>
-                <RadioGroup
-                  value={applyTo}
-                  onValueChange={(value) => {
-                    if (value === "current" || value === "next") {
-                      setApplyTo(value === "next" ? "next" : "current");
-                      update.reset();
-                    }
-                  }}
-                >
-                  <Field orientation="horizontal">
-                    <RadioGroupItem id="apply-current" value="current" />
-                    <FieldLabel htmlFor="apply-current">
-                      Current sprint
-                    </FieldLabel>
-                  </Field>
-                  <Field orientation="horizontal">
-                    <RadioGroupItem id="apply-next" value="next" />
-                    <FieldLabel htmlFor="apply-next">Next sprint</FieldLabel>
-                  </Field>
-                </RadioGroup>
-              </FieldSet>
-            )}
+          <CardContent>
+            <FieldGroup>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="sprints-enabled">
+                    Enable sprints
+                  </FieldLabel>
+                  <FieldDescription>
+                    Plan work in repeating, fixed-length sprints.
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="sprints-enabled"
+                  checked={values.sprintsEnabled}
+                  disabled={locked}
+                  onCheckedChange={(checked) =>
+                    change({ sprintsEnabled: checked })
+                  }
+                />
+              </Field>
+              <Field data-invalid={!!errors.sprintStartDate}>
+                <FieldLabel htmlFor="sprint-start-date">
+                  Sprint start date
+                </FieldLabel>
+                <Input
+                  id="sprint-start-date"
+                  type="date"
+                  value={values.sprintStartDate}
+                  disabled={locked || !values.sprintsEnabled}
+                  aria-invalid={!!errors.sprintStartDate}
+                  onChange={(event) =>
+                    change({ sprintStartDate: event.target.value })
+                  }
+                />
+                <FieldError>{errors.sprintStartDate}</FieldError>
+              </Field>
+              <Field data-invalid={!!errors.sprintDurationWeeks}>
+                <FieldLabel htmlFor="sprint-duration">
+                  Sprint duration (weeks)
+                </FieldLabel>
+                <Input
+                  id="sprint-duration"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={values.sprintDurationWeeks}
+                  disabled={locked || !values.sprintsEnabled}
+                  aria-invalid={!!errors.sprintDurationWeeks}
+                  onChange={(event) =>
+                    change({ sprintDurationWeeks: event.target.value })
+                  }
+                />
+                <FieldError>{errors.sprintDurationWeeks}</FieldError>
+              </Field>
+            </FieldGroup>
           </CardContent>
         </Card>
         {canEdit && (
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
             {update.isError && (
-              <FieldError role="alert" className="text-right">
-                Could not save settings. {update.error.message} Your entered
-                values are still here.
-              </FieldError>
-            )}
-            {Object.keys(errors).length > 0 && (
-              <FieldError role="alert" className="text-right">
-                Check the highlighted fields before saving.
+              <FieldError role="alert">
+                Could not save settings. {update.error.message}
               </FieldError>
             )}
             {update.isSuccess && (
@@ -245,14 +221,14 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
                 Project settings saved.
               </Typography>
             )}
-            <Button type="submit" disabled={busy || confirmation !== null}>
+            <Button type="submit" disabled={busy}>
               {update.isPending && <Spinner />}
               {update.isPending ? "Saving..." : "Save changes"}
             </Button>
           </div>
         )}
       </form>
-      {project.data.role === "owner" && (
+      {saved.role === "owner" && (
         <Card>
           <CardHeader>
             <Typography variant="h3" as="h2">
@@ -267,10 +243,7 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
             <Button
               variant="destructive"
               disabled={busy}
-              onClick={() => {
-                remove.reset();
-                setConfirmation("delete");
-              }}
+              onClick={() => setConfirming("delete")}
             >
               Delete project
             </Button>
@@ -278,55 +251,44 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         </Card>
       )}
       <Dialog
-        open={confirmation !== null}
-        onOpenChange={(open) => {
-          if (!open && !busy) setConfirmation(null);
-        }}
+        open={confirming !== null}
+        onOpenChange={(open) => !open && !busy && setConfirming(null)}
       >
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle render={<Typography variant="h5" as="h2" />}>
-              {confirmation === "delete"
-                ? "Delete project?"
-                : "Disable sprints?"}
+              {confirming === "delete" ? "Delete project?" : "Disable sprints?"}
             </DialogTitle>
             <DialogDescription className="break-words">
-              {confirmation === "delete"
-                ? `Permanently delete "${project.data.name}" and all its issues, comments, views, and memberships? This cannot be undone.`
-                : `Disable sprints for "${project.data.name}"? All existing issue sprint assignments will be cleared. Your other settings changes will also be saved.`}
+              {confirming === "delete"
+                ? `Permanently delete "${saved.name}" and all its issues, comments, views, and memberships? This cannot be undone.`
+                : `Disable sprints for "${saved.name}"? All existing issue sprint assignments will be cleared.`}
             </DialogDescription>
           </DialogHeader>
-          {confirmation === "delete" && remove.isError && (
+          {(confirming === "delete" ? remove : update).isError && (
             <FieldError role="alert">
-              Could not delete project. {remove.error.message}
-            </FieldError>
-          )}
-          {confirmation === "disable" && update.isError && (
-            <FieldError role="alert">
-              Could not save settings. {update.error.message}
+              {(confirming === "delete" ? remove : update).error?.message}
             </FieldError>
           )}
           <DialogFooter>
             <Button
               variant="outline"
               disabled={busy}
-              autoFocus
-              onClick={() => setConfirmation(null)}
+              onClick={() => setConfirming(null)}
             >
               Cancel
             </Button>
             <Button
               variant="destructive"
               disabled={busy}
-              onClick={() => {
-                if (busy) return;
-                if (confirmation === "delete" && project.data.role === "owner")
-                  remove.mutate({ projectId });
-                else if (confirmation === "disable") save(true);
-              }}
+              onClick={() =>
+                confirming === "delete"
+                  ? remove.mutate({ projectId })
+                  : save(true)
+              }
             >
               {busy && <Spinner />}
-              {confirmation === "delete"
+              {confirming === "delete"
                 ? "Delete project"
                 : "Disable sprints and save"}
             </Button>

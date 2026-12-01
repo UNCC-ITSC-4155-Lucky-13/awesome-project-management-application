@@ -7,7 +7,6 @@ const testDatabaseUrl =
   env.DATABASE_TEST_URL === "" ? undefined : env.DATABASE_TEST_URL;
 
 export default defineConfig({
-  esbuild: { jsx: "automatic" },
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
