@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { formatSprintLabel, isPastSprintNumber } from "./sprint";
+import {
+  formatSprintLabel,
+  getInclusiveSprintEndDate,
+  isPastSprintNumber,
+} from "./sprint";
 
 describe("formatSprintLabel", () => {
   it("formats a sprint tag", () => {
@@ -41,5 +45,13 @@ describe("isPastSprintNumber", () => {
   it("treats unknown later tags and empty schedules as open", () => {
     expect(isPastSprintNumber("2026-12", sprints, now)).toBe(false);
     expect(isPastSprintNumber("2026-1", [], now)).toBe(false);
+  });
+});
+
+describe("getInclusiveSprintEndDate", () => {
+  it("returns the last included instant before the exclusive end", () => {
+    expect(getInclusiveSprintEndDate(new Date("2026-12-14T00:00:00Z"))).toEqual(
+      new Date("2026-12-13T23:59:59.999Z"),
+    );
   });
 });

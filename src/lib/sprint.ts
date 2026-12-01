@@ -38,3 +38,6 @@ export function isPastSprintNumber(
     }) < 0
   );
 }
+
+export const getInclusiveSprintEndDate = (exclusiveEndDate: Date) =>
+  new Date(exclusiveEndDate.getTime() - 1);
