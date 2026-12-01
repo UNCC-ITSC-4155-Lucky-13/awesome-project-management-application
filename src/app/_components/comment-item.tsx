@@ -76,37 +76,6 @@ export function CommentItem({
               </>
             )}
           </Typography>
-          {!isEditing && (canEdit || canDelete) && (
-            <div className="ml-auto flex items-center gap-1">
-              {canEdit && (
-                <Button
-                  id={commentEditButtonId(comment.id)}
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy}
-                  aria-label={`Edit comment by ${authorName}`}
-                  onClick={onEdit}
-                >
-                  <PencilIcon aria-hidden />
-                  Edit
-                </Button>
-              )}
-              {canDelete && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={busy}
-                  aria-label={`Delete comment by ${authorName}`}
-                  onClick={onDelete}
-                >
-                  <Trash2Icon aria-hidden />
-                  Delete
-                </Button>
-              )}
-            </div>
-          )}
         </div>
         {isEditing ? (
           children
@@ -118,6 +87,35 @@ export function CommentItem({
           </div>
         )}
       </div>
+      {!isEditing && (canEdit || canDelete) && (
+        <div className="flex shrink-0 items-start gap-1">
+          {canEdit && (
+            <Button
+              id={commentEditButtonId(comment.id)}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={busy}
+              aria-label={`Edit comment by ${authorName}`}
+              onClick={onEdit}
+            >
+              <PencilIcon aria-hidden />
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              type="button"
+              variant="destructive"
+              size="icon-sm"
+              disabled={busy}
+              aria-label={`Delete comment by ${authorName}`}
+              onClick={onDelete}
+            >
+              <Trash2Icon aria-hidden />
+            </Button>
+          )}
+        </div>
+      )}
     </li>
   );
 }
