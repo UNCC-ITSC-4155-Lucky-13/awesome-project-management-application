@@ -6,8 +6,9 @@ import {
   sprintSetupSchema,
 } from "@/lib/project-schemas";
 import type { RouterInputs } from "@/trpc/react";
+import { parseLocalDate } from "@/lib/local-date";
 
-export type OnboardingValues = {
+export type ProjectFormValues = {
   name: string;
   description: string;
   sprintsEnabled: boolean;
@@ -15,9 +16,9 @@ export type OnboardingValues = {
   sprintDurationWeeks: string; // Kept as text so the field can be edited freely.
 };
 
-export type FieldErrors = Partial<Record<keyof OnboardingValues, string>>;
+export type FieldErrors = Partial<Record<keyof ProjectFormValues, string>>;
 
-export const initialValues: OnboardingValues = {
+export const initialValues: ProjectFormValues = {
   name: "",
   description: "",
   sprintsEnabled: false,
@@ -27,7 +28,7 @@ export const initialValues: OnboardingValues = {
 
 function collectErrors(
   error: z.ZodError,
-  fieldFor: (path: PropertyKey | undefined) => keyof OnboardingValues,
+  fieldFor: (path: PropertyKey | undefined) => keyof ProjectFormValues,
 ): FieldErrors {
   const errors: FieldErrors = {};
   for (const issue of error.issues) {
@@ -37,7 +38,7 @@ function collectErrors(
   return errors;
 }
 
-export function validateDetails(values: OnboardingValues): FieldErrors {
+export function validateDetails(values: ProjectFormValues): FieldErrors {
   const result = projectDetailsSchema.safeParse({
     name: values.name,
     description: values.description,
@@ -48,7 +49,7 @@ export function validateDetails(values: OnboardingValues): FieldErrors {
   );
 }
 
-export function validateSprints(values: OnboardingValues): FieldErrors {
+export function validateSprints(values: ProjectFormValues): FieldErrors {
   const result = sprintSetupSchema.safeParse(
     values.sprintsEnabled
       ? {
@@ -65,7 +66,7 @@ export function validateSprints(values: OnboardingValues): FieldErrors {
 }
 
 export function toCreateInput(
-  values: OnboardingValues,
+  values: ProjectFormValues,
 ): RouterInputs["project"]["create"] {
   const description = values.description.trim();
   return {
@@ -73,8 +74,7 @@ export function toCreateInput(
     description: description === "" ? undefined : description,
     settings: values.sprintsEnabled
       ? {
-          // Date-only input; store as midnight UTC so it renders the same everywhere.
-          sprintStartDate: new Date(`${values.sprintStartDate}T00:00:00.000Z`),
+          sprintStartDate: parseLocalDate(values.sprintStartDate),
           sprintDuration: Number(values.sprintDurationWeeks),
         }
       : { sprintStartDate: null },

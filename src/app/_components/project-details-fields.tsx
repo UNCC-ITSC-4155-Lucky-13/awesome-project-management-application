@@ -7,16 +7,18 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { FieldErrors, OnboardingValues } from "./form-state";
+import type { FieldErrors, ProjectFormValues } from "@/lib/project-form";
 
-export function ProjectDetailsStep({
+export function ProjectDetailsFields({
   values,
   errors,
   onChange,
+  disabled = false,
 }: {
-  values: OnboardingValues;
+  values: ProjectFormValues;
   errors: FieldErrors;
-  onChange: (changes: Partial<OnboardingValues>) => void;
+  onChange: (changes: Partial<ProjectFormValues>) => void;
+  disabled?: boolean;
 }) {
   return (
     <FieldGroup>
@@ -25,11 +27,13 @@ export function ProjectDetailsStep({
         <Input
           id="project-name"
           value={values.name}
+          disabled={disabled}
           maxLength={255}
           aria-invalid={!!errors.name}
+          aria-describedby={errors.name ? "project-name-error" : undefined}
           onChange={(event) => onChange({ name: event.target.value })}
         />
-        <FieldError>{errors.name}</FieldError>
+        <FieldError id="project-name-error">{errors.name}</FieldError>
       </Field>
       <Field data-invalid={!!errors.description}>
         <FieldLabel htmlFor="project-description">
@@ -38,6 +42,7 @@ export function ProjectDetailsStep({
         <Textarea
           id="project-description"
           value={values.description}
+          disabled={disabled}
           onChange={(event) => onChange({ description: event.target.value })}
         />
         <FieldError>{errors.description}</FieldError>

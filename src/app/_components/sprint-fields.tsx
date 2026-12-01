@@ -9,18 +9,20 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 
-import type { FieldErrors, OnboardingValues } from "./form-state";
+import type { FieldErrors, ProjectFormValues } from "@/lib/project-form";
 
-export function SprintSetupStep({
+export function SprintFields({
   values,
   errors,
   onChange,
+  disabled = false,
 }: {
-  values: OnboardingValues;
+  values: ProjectFormValues;
   errors: FieldErrors;
-  onChange: (changes: Partial<OnboardingValues>) => void;
+  onChange: (changes: Partial<ProjectFormValues>) => void;
+  disabled?: boolean;
 }) {
-  const disabled = !values.sprintsEnabled;
+  const fieldsDisabled = disabled || !values.sprintsEnabled;
 
   return (
     <FieldGroup>
@@ -34,26 +36,35 @@ export function SprintSetupStep({
         <Switch
           id="sprints-enabled"
           checked={values.sprintsEnabled}
+          disabled={disabled}
           onCheckedChange={(checked) => onChange({ sprintsEnabled: checked })}
         />
       </Field>
-      <Field data-invalid={!!errors.sprintStartDate} data-disabled={disabled}>
+      <Field
+        data-invalid={!!errors.sprintStartDate}
+        data-disabled={fieldsDisabled}
+      >
         <FieldLabel htmlFor="sprint-start-date">Sprint start date</FieldLabel>
         <Input
           id="sprint-start-date"
           type="date"
           value={values.sprintStartDate}
-          disabled={disabled}
+          disabled={fieldsDisabled}
           aria-invalid={!!errors.sprintStartDate}
+          aria-describedby={
+            errors.sprintStartDate ? "sprint-start-date-error" : undefined
+          }
           onChange={(event) =>
             onChange({ sprintStartDate: event.target.value })
           }
         />
-        <FieldError>{errors.sprintStartDate}</FieldError>
+        <FieldError id="sprint-start-date-error">
+          {errors.sprintStartDate}
+        </FieldError>
       </Field>
       <Field
         data-invalid={!!errors.sprintDurationWeeks}
-        data-disabled={disabled}
+        data-disabled={fieldsDisabled}
       >
         <FieldLabel htmlFor="sprint-duration">
           Sprint duration (weeks)
@@ -65,13 +76,18 @@ export function SprintSetupStep({
           min={1}
           step={1}
           value={values.sprintDurationWeeks}
-          disabled={disabled}
+          disabled={fieldsDisabled}
           aria-invalid={!!errors.sprintDurationWeeks}
+          aria-describedby={
+            errors.sprintDurationWeeks ? "sprint-duration-error" : undefined
+          }
           onChange={(event) =>
             onChange({ sprintDurationWeeks: event.target.value })
           }
         />
-        <FieldError>{errors.sprintDurationWeeks}</FieldError>
+        <FieldError id="sprint-duration-error">
+          {errors.sprintDurationWeeks}
+        </FieldError>
       </Field>
     </FieldGroup>
   );

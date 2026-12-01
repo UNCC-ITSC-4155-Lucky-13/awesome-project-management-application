@@ -1,15 +1,15 @@
 import { Typography } from "@/app/_components/typography";
 
-import type { OnboardingValues } from "./form-state";
+import type { ProjectFormValues } from "@/lib/project-form";
+import { parseLocalDate } from "@/lib/local-date";
 
 function formatDate(value: string) {
-  return new Date(`${value}T00:00:00.000Z`).toLocaleDateString(undefined, {
+  return parseLocalDate(value).toLocaleDateString(undefined, {
     dateStyle: "long",
-    timeZone: "UTC",
   });
 }
 
-export function ReviewStep({ values }: { values: OnboardingValues }) {
+export function ReviewStep({ values }: { values: ProjectFormValues }) {
   const description = values.description.trim();
   const duration = Number(values.sprintDurationWeeks);
 
