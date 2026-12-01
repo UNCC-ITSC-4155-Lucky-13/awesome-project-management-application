@@ -84,10 +84,16 @@ function PlannerIssue({ issue, moving }: { issue: Story; moving: boolean }) {
         dragging ? "opacity-50" : ""
       }`}
     >
-      <div className="mb-2 flex items-center gap-2" aria-hidden="true">
-        <GripVerticalIcon className="text-muted-foreground size-4 shrink-0" />
-      </div>
-      <IssueCard issue={issue} showSprint={false} />
+      <IssueCard
+        issue={issue}
+        showSprint={false}
+        dragHandle={
+          <GripVerticalIcon
+            className="text-muted-foreground size-4 shrink-0"
+            aria-hidden="true"
+          />
+        }
+      />
     </div>
   );
 }
