@@ -6,6 +6,7 @@ import {
   sprintSetupSchema,
 } from "@/lib/project-schemas";
 import type { RouterInputs } from "@/trpc/react";
+import { parseLocalDate } from "@/lib/local-date";
 
 export type OnboardingValues = {
   name: string;
@@ -73,8 +74,7 @@ export function toCreateInput(
     description: description === "" ? undefined : description,
     settings: values.sprintsEnabled
       ? {
-          // Date-only input; store as midnight UTC so it renders the same everywhere.
-          sprintStartDate: new Date(`${values.sprintStartDate}T00:00:00.000Z`),
+          sprintStartDate: parseLocalDate(values.sprintStartDate),
           sprintDuration: Number(values.sprintDurationWeeks),
         }
       : { sprintStartDate: null },
