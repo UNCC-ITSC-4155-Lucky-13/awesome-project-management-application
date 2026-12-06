@@ -11,3 +11,30 @@ export const formatSprintLabel = (sprintNumber: string) => {
   const [, year, number] = match;
   return `Sprint ${Number(number)}, ${year}`;
 };
+
+type SprintDates = { sprintNumber: string; endDate: Date };
+
+/** Sprint end dates are exclusive: a sprint has ended once that instant passes. */
+export const isPastSprint = (sprint: { endDate: Date }, now = new Date()) =>
+  sprint.endDate <= now;
+
+/**
+ * Whether a stored sprint tag belongs to a sprint that has ended. `sprints` is
+ * the window returned by `sprint.listSprints`; a tag older than its first
+ * sprint has ended too.
+ */
+export function isPastSprintNumber(
+  sprintNumber: string,
+  sprints: SprintDates[],
+  now = new Date(),
+) {
+  const sprint = sprints.find((item) => item.sprintNumber === sprintNumber);
+  if (sprint) return isPastSprint(sprint, now);
+  const first = sprints[0];
+  return (
+    first !== undefined &&
+    sprintNumber.localeCompare(first.sprintNumber, undefined, {
+      numeric: true,
+    }) < 0
+  );
+}

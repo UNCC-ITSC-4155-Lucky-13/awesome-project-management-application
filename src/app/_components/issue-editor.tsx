@@ -3,12 +3,33 @@
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { errorCode } from "@/lib/comments";
-import { formatSprintLabel } from "@/lib/sprint";
+import {
+  formatSprintLabel,
+  isPastSprint,
+  isPastSprintNumber,
+} from "@/lib/sprint";
+import { Typography } from "@/app/_components/typography";
 import { api, type RouterOutputs } from "@/trpc/react";
 
 type Member = RouterOutputs["member"]["list"][number];
@@ -35,6 +56,7 @@ type IssueEditorProps = {
 };
 
 const DEFAULT_STATUSES = ["backlog", "todo", "in_progress", "done"];
+const NO_SPRINT = "__none__";
 
 function statusLabel(status: string) {
   const label = status.replace(/[-_]+/g, " ").trim();
@@ -84,12 +106,29 @@ export function IssueEditor({
   const statuses = [
     ...new Set([...DEFAULT_STATUSES, ...statusOptions, column]),
   ];
-  const sprintOptions = [
-    ...new Set([
-      ...sprints.map((sprint) => sprint.sprintNumber),
-      ...(sprintNumber ? [sprintNumber] : []),
-    ]),
-  ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const statusItems = statuses.map((status) => ({
+    value: status,
+    label: statusLabel(status),
+  }));
+  // Issues can only be planned into current or future sprints. An issue that
+  // already sits in an ended sprint keeps that sprint as an option.
+  const initialSprint = initialValues?.sprintNumber;
+  const openSprints = sprints
+    .filter((sprint) => !isPastSprint(sprint))
+    .map((sprint) => sprint.sprintNumber);
+  const sprintChoices =
+    initialSprint && !openSprints.includes(initialSprint)
+      ? [initialSprint, ...openSprints]
+      : openSprints;
+  const sprintItems = [
+    { value: NO_SPRINT, label: "No sprint" },
+    ...sprintChoices.map((sprint) => ({
+      value: sprint,
+      label: `${formatSprintLabel(sprint) ?? sprint}${
+        isPastSprintNumber(sprint, sprints) ? " (ended)" : ""
+      }`,
+    })),
+  ];
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,6 +150,10 @@ export function IssueEditor({
       (!Number.isInteger(parsedPoints) || Number(storyPoints) !== parsedPoints)
     ) {
       setErrorMessage("Story points must be a whole number.");
+      return;
+    }
+    if (parsedPoints !== null && parsedPoints < 0) {
+      setErrorMessage("Story points can't be negative.");
       return;
     }
 
@@ -168,153 +211,160 @@ export function IssueEditor({
   }
 
   return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(event) => void submit(event)}
-    >
-      <label className="grid gap-1.5 text-sm font-medium">
-        Title
-        <Input
-          required
-          maxLength={255}
-          value={name}
-          disabled={isPending}
-          aria-invalid={errorMessage && !name.trim() ? true : undefined}
-          onChange={(event) => {
-            setName(event.target.value);
-            setErrorMessage(undefined);
-          }}
-        />
-      </label>
-
-      <label className="grid gap-1.5 text-sm font-medium">
-        Description
-        <Textarea
-          value={description}
-          disabled={isPending}
-          className="min-h-28 resize-y"
-          onChange={(event) => {
-            setDescription(event.target.value);
-            setErrorMessage(undefined);
-          }}
-        />
-      </label>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="grid gap-1.5 text-sm font-medium">
-          Status
-          <select
-            className="bg-background h-9 rounded-md border px-2 text-sm"
-            value={column}
-            disabled={isPending}
-            onChange={(event) => {
-              setColumn(event.target.value);
-              setErrorMessage(undefined);
-            }}
-          >
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {statusLabel(status)}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="grid gap-1.5 text-sm font-medium">
-          Story points
+    <form noValidate onSubmit={(event) => void submit(event)}>
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="issue-title">Title</FieldLabel>
           <Input
-            type="number"
-            step="1"
-            value={storyPoints}
+            id="issue-title"
+            required
+            maxLength={255}
+            value={name}
             disabled={isPending}
+            aria-invalid={errorMessage && !name.trim() ? true : undefined}
             onChange={(event) => {
-              setStoryPoints(event.target.value);
+              setName(event.target.value);
               setErrorMessage(undefined);
             }}
           />
-        </label>
-      </div>
+        </Field>
 
-      <label className="grid gap-1.5 text-sm font-medium">
-        Sprint
-        <select
-          className="bg-background h-9 rounded-md border px-2 text-sm"
-          value={sprintNumber}
-          disabled={isPending}
-          onChange={(event) => {
-            setSprintNumber(event.target.value);
-            setErrorMessage(undefined);
-          }}
-        >
-          <option value="">No sprint</option>
-          {sprintOptions.map((sprint) => (
-            <option key={sprint} value={sprint}>
-              {formatSprintLabel(sprint) ?? sprint}
-            </option>
-          ))}
-        </select>
-      </label>
+        <Field>
+          <FieldLabel htmlFor="issue-description">Description</FieldLabel>
+          <Textarea
+            id="issue-description"
+            value={description}
+            disabled={isPending}
+            className="min-h-28 resize-y"
+            onChange={(event) => {
+              setDescription(event.target.value);
+              setErrorMessage(undefined);
+            }}
+          />
+        </Field>
 
-      <fieldset className="grid gap-2">
-        <legend className="text-sm font-medium">Assignees</legend>
-        {members.length ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {members.map((member) => (
-              <label
-                key={member.userId}
-                className="flex items-center gap-2 text-sm"
-              >
-                <input
-                  type="checkbox"
-                  checked={assigneeIds.includes(member.userId)}
-                  disabled={isPending}
-                  onChange={(event) => {
-                    setAssigneeIds((selected) =>
-                      event.target.checked
-                        ? [...selected, member.userId]
-                        : selected.filter((id) => id !== member.userId),
-                    );
-                    setErrorMessage(undefined);
-                  }}
-                />
-                {member.name}
-              </label>
-            ))}
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            No project members are available to assign.
-          </p>
-        )}
-      </fieldset>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="issue-status">Status</FieldLabel>
+            <Select
+              items={statusItems}
+              value={column}
+              disabled={isPending}
+              onValueChange={(value) => {
+                if (value) setColumn(value);
+                setErrorMessage(undefined);
+              }}
+            >
+              <SelectTrigger id="issue-status" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {statusItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
 
-      {errorMessage && (
-        <p role="alert" className="text-destructive text-sm">
-          {errorMessage}
-        </p>
-      )}
+          <Field>
+            <FieldLabel htmlFor="issue-points">Story points</FieldLabel>
+            <Input
+              id="issue-points"
+              type="number"
+              min={0}
+              step={1}
+              value={storyPoints}
+              disabled={isPending}
+              onChange={(event) => {
+                setStoryPoints(event.target.value);
+                setErrorMessage(undefined);
+              }}
+            />
+          </Field>
+        </div>
 
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isPending}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-        <Button type="submit" disabled={isPending}>
-          {isPending && <Spinner aria-hidden role="presentation" />}
-          {isPending
-            ? issueId
-              ? "Saving…"
-              : "Creating…"
-            : issueId
-              ? "Save changes"
-              : "Create issue"}
-        </Button>
-      </div>
+        <Field>
+          <FieldLabel htmlFor="issue-sprint">Sprint</FieldLabel>
+          <Select
+            items={sprintItems}
+            value={sprintNumber || NO_SPRINT}
+            disabled={isPending}
+            onValueChange={(value) => {
+              setSprintNumber(!value || value === NO_SPRINT ? "" : value);
+              setErrorMessage(undefined);
+            }}
+          >
+            <SelectTrigger id="issue-sprint" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {sprintItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <FieldSet>
+          <FieldLegend variant="label">Assignees</FieldLegend>
+          {members.length ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {members.map((member) => {
+                const id = `issue-assignee-${member.userId}`;
+                return (
+                  <Field key={member.userId} orientation="horizontal">
+                    <Checkbox
+                      id={id}
+                      checked={assigneeIds.includes(member.userId)}
+                      disabled={isPending}
+                      onCheckedChange={(checked) => {
+                        setAssigneeIds((selected) =>
+                          checked
+                            ? [...selected, member.userId]
+                            : selected.filter((id) => id !== member.userId),
+                        );
+                        setErrorMessage(undefined);
+                      }}
+                    />
+                    <FieldLabel htmlFor={id}>{member.name}</FieldLabel>
+                  </Field>
+                );
+              })}
+            </div>
+          ) : (
+            <Typography variant="caption">
+              No project members are available to assign.
+            </Typography>
+          )}
+        </FieldSet>
+
+        <FieldError>{errorMessage}</FieldError>
+
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isPending}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" disabled={isPending}>
+            {isPending && <Spinner aria-hidden role="presentation" />}
+            {isPending
+              ? issueId
+                ? "Saving…"
+                : "Creating…"
+              : issueId
+                ? "Save changes"
+                : "Create issue"}
+          </Button>
+        </div>
+      </FieldGroup>
     </form>
   );
 }
