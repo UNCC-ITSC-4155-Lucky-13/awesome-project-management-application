@@ -86,11 +86,14 @@ export function InviteSection({ projectId }: { projectId: string }) {
     );
   }
 
-  const sendError = sendInvite.isError
-    ? sendInvite.error.data?.code === "FORBIDDEN"
+  // Unexpected errors can carry internal details, so only show expected ones.
+  const sendError = !sendInvite.isError
+    ? undefined
+    : sendInvite.error.data?.code === "FORBIDDEN"
       ? "You no longer have access to this project."
-      : "Couldn't send the invitation. Your input is kept, so you can try again."
-    : undefined;
+      : sendInvite.error.data?.code === "INTERNAL_SERVER_ERROR"
+        ? "Couldn't send the invitation. Your input is kept, so you can try again."
+        : sendInvite.error.message;
   const fieldError = validationError ?? sendError;
 
   return (

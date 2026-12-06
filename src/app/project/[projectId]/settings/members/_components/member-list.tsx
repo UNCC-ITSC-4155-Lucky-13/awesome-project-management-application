@@ -44,10 +44,22 @@ function getInitials(name: string) {
     .toUpperCase();
 }
 
-function describeError(code: string | undefined, fallback: string) {
-  if (code === "FORBIDDEN") return "You no longer have permission to do that.";
-  if (code === "NOT_FOUND") return "That member is no longer in this project.";
-  return fallback;
+// Show the server's message (e.g. the last owner or admin rule). Unexpected
+// errors can carry internal details, so those get a generic message instead.
+function describeError(
+  error: { message: string; data?: { code: string } | null },
+  fallback: string,
+) {
+  switch (error.data?.code) {
+    case "FORBIDDEN":
+      return "You no longer have permission to do that.";
+    case "NOT_FOUND":
+      return "That member is no longer in this project.";
+    case "INTERNAL_SERVER_ERROR":
+      return fallback;
+    default:
+      return error.message;
+  }
 }
 
 export function MemberList({
@@ -227,7 +239,7 @@ export function MemberList({
             className="text-destructive"
           >
             {describeError(
-              updateRole.error.data?.code,
+              updateRole.error,
               "Couldn't change that role. Please try again.",
             )}
           </Typography>
@@ -240,7 +252,7 @@ export function MemberList({
         error={
           removeMember.isError
             ? describeError(
-                removeMember.error.data?.code,
+                removeMember.error,
                 "Couldn't remove this member. Please try again.",
               )
             : undefined
