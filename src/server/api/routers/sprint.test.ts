@@ -570,28 +570,29 @@ describe("sprint API and blocking middleware", () => {
     },
   );
 
-  it("immediately catches up expired assignments and reopened completed issues", async () => {
+  it("rejects ended sprints for new assignments and catches up reopened completed issues", async () => {
     const p = await project();
+    const completed = await seedStory(p.id, "2026-1", "done");
+    const backlog = await seedStory(p.id, null);
     vi.setSystemTime(date("2026-04-20"));
-    const created = await api.story.create({
-      projectId: p.id,
-      name: "Old assignment",
-      sprintNumber: "2026-1",
-    });
-    expect(created.sprintNumber).toBe("2026-2");
-    const completed = await api.story.create({
-      projectId: p.id,
-      name: "Historic done",
-      column: "done",
-      sprintNumber: "2026-1",
-    });
-    expect(completed.sprintNumber).toBe("2026-1");
+    for (const column of ["todo", "done"]) {
+      await expect(
+        api.story.create({
+          projectId: p.id,
+          name: "Old assignment",
+          column,
+          sprintNumber: "2026-1",
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: "You can't move issues to a past sprint.",
+      });
+    }
+    await expect(
+      api.story.update({ id: backlog.id, sprintNumber: "2026-1" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(
       (await api.story.update({ id: completed.id, column: "todo" }))
-        .sprintNumber,
-    ).toBe("2026-2");
-    expect(
-      (await api.story.update({ id: created.id, sprintNumber: "2026-1" }))
         .sprintNumber,
     ).toBe("2026-2");
   });

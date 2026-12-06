@@ -131,6 +131,36 @@ describe("storyRouter", () => {
         message: "Assignees must not be duplicated",
       });
     });
+
+    it("rejects negative story points", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Negative",
+          storyPoints: -3,
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects issues created in a sprint that has ended", async () => {
+      const project = await setupProject();
+      // Sprint 2026-1 runs Jan 5-19, so it has ended by Feb 1.
+      vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Too late",
+          sprintNumber: "2026-1",
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: "You can't move issues to a past sprint.",
+      });
+      expect(await db.query.stories.findMany()).toHaveLength(0);
+    });
   });
 
   describe("update", () => {
@@ -312,6 +342,88 @@ describe("storyRouter", () => {
           sprintNumber: "2026_1",
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects negative story points", async () => {
+      const project = await setupProject();
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Test",
+      });
+
+      await expect(
+        createTestCaller().story.update({ id: story.id, storyPoints: -3 }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    describe("past sprints", () => {
+      const seedDoneStory = async (projectId: string) => {
+        const [story] = await db
+          .insert(stories)
+          .values({
+            projectId,
+            creatorId: "test-user",
+            name: "Shipped",
+            column: "done",
+            sprintNumber: "2026-1",
+          })
+          .returning();
+        return story!;
+      };
+
+      it("rejects moving an issue into a sprint that has ended", async () => {
+        const project = await setupProject();
+        const story = await createTestCaller().story.create({
+          projectId: project.id,
+          name: "Test",
+        });
+        vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+        await expect(
+          createTestCaller().story.update({
+            id: story.id,
+            sprintNumber: "2026-1",
+          }),
+        ).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message: "You can't move issues to a past sprint.",
+        });
+        expect(
+          await db.query.stories.findFirst({
+            where: (table, { eq }) => eq(table.id, story.id),
+          }),
+        ).toMatchObject({ sprintNumber: null });
+      });
+
+      it("still saves an issue that stays in its ended sprint", async () => {
+        const project = await setupProject();
+        const story = await seedDoneStory(project.id);
+        vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+        await expect(
+          createTestCaller().story.update({
+            id: story.id,
+            name: "Renamed",
+            sprintNumber: "2026-1",
+          }),
+        ).resolves.toMatchObject({ name: "Renamed", sprintNumber: "2026-1" });
+      });
+
+      it("lets an issue leave its ended sprint", async () => {
+        const project = await setupProject();
+        const story = await seedDoneStory(project.id);
+        vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+        await expect(
+          createTestCaller().story.update({ id: story.id, sprintNumber: null }),
+        ).resolves.toMatchObject({ sprintNumber: null });
+        await expect(
+          createTestCaller().story.update({
+            id: story.id,
+            sprintNumber: "2026-2",
+          }),
+        ).resolves.toMatchObject({ sprintNumber: "2026-2" });
+      });
     });
   });
 

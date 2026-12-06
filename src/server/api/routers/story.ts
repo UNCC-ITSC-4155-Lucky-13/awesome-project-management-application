@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { projectMiddleware } from "@/server/api/project-middleware";
 import {
+  rejectPastSprint,
   rolloverAssignment,
   validateSprint,
 } from "@/server/lib/project-sprints";
@@ -75,7 +76,7 @@ export const storyRouter = createTRPCRouter({
         projectId: z.string().uuid(),
         name: z.string().min(1),
         description: z.string().optional(),
-        storyPoints: z.number().int().optional(),
+        storyPoints: z.number().int().min(0).optional(),
         column: z.string().optional().default("backlog"),
         sprintNumber: z
           .string()
@@ -101,6 +102,7 @@ export const storyRouter = createTRPCRouter({
           )
         : ctx.sprints;
       validateSprint(input.sprintNumber, ctx.project, assignmentSprints);
+      rejectPastSprint(input.sprintNumber, assignmentSprints, ctx.now);
       return await ctx.db.transaction(async (tx) => {
         const [newStory] = await tx
           .insert(stories)
@@ -111,13 +113,7 @@ export const storyRouter = createTRPCRouter({
             description: input.description,
             storyPoints: input.storyPoints,
             column: input.column,
-            sprintNumber: rolloverAssignment(
-              input.sprintNumber,
-              input.column,
-              assignmentSprints,
-              ctx.currentSprint,
-              ctx.now,
-            ),
+            sprintNumber: input.sprintNumber,
             lastMovedAt: new Date(),
           })
           .returning();
@@ -183,7 +179,7 @@ export const storyRouter = createTRPCRouter({
           .regex(/^\d{4}-\d+$/, "Sprint must be format YYYY-N")
           .optional()
           .nullable(),
-        storyPoints: z.number().int().optional().nullable(),
+        storyPoints: z.number().int().min(0).optional().nullable(),
         assigneeIds: z.array(z.string()).optional(),
       }),
     )
@@ -224,6 +220,10 @@ export const storyRouter = createTRPCRouter({
           )
         : ctx.sprints;
       validateSprint(input.sprintNumber, ctx.project, assignmentSprints);
+      // Saving an issue that already sits in an ended sprint stays allowed.
+      if (sprintNumber !== story.sprintNumber) {
+        rejectPastSprint(sprintNumber, assignmentSprints, ctx.now);
+      }
       return await ctx.db.transaction(async (tx) => {
         const finalUpdate: Partial<typeof stories.$inferInsert> = {
           ...updateData,
