@@ -4,7 +4,13 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import type { db } from "@/server/db";
-import { projectMembers, user, views } from "@/server/db/schema";
+import {
+  projectMembers,
+  stories,
+  storyAssignees,
+  user,
+  views,
+} from "@/server/db/schema";
 
 type Database = typeof db;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -162,6 +168,23 @@ export const memberRouter = createTRPCRouter({
             and(
               eq(views.projectId, input.projectId),
               eq(views.ownerUserId, input.userId),
+            ),
+          );
+
+        // Issues keep only current members as assignees, so saving them later
+        // does not fail project-membership validation.
+        await tx
+          .delete(storyAssignees)
+          .where(
+            and(
+              eq(storyAssignees.userId, input.userId),
+              inArray(
+                storyAssignees.storyId,
+                tx
+                  .select({ id: stories.id })
+                  .from(stories)
+                  .where(eq(stories.projectId, input.projectId)),
+              ),
             ),
           );
 
