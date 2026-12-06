@@ -38,3 +38,23 @@ export function isPastSprintNumber(
     }) < 0
   );
 }
+
+const MILLISECONDS_IN_DAY = 86_400_000;
+
+/**
+ * The calendar day a sprint boundary falls on, as UTC midnight. Older projects
+ * store sprint starts at UTC midnight and newer ones at the creator's local
+ * midnight, and weekly cadences can drift an hour across daylight saving time,
+ * so round to the nearest day instead of trusting the time of day. Format the
+ * result with `timeZone: "UTC"`.
+ */
+export const getSprintCalendarDate = (boundary: Date) =>
+  new Date(
+    Math.round(boundary.getTime() / MILLISECONDS_IN_DAY) * MILLISECONDS_IN_DAY,
+  );
+
+/** The last calendar day of a sprint, given its exclusive end boundary. */
+export const getInclusiveSprintEndDate = (exclusiveEndDate: Date) =>
+  new Date(
+    getSprintCalendarDate(exclusiveEndDate).getTime() - MILLISECONDS_IN_DAY,
+  );
