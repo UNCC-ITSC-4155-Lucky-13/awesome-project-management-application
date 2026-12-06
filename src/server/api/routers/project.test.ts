@@ -1,12 +1,14 @@
-import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   projectInvites,
   projectMembers,
   projects,
   user,
+  views,
 } from "@/server/db/schema";
+import { ensureDefaultViews } from "@/server/lib/default-views";
 import {
   createTestCaller,
   db,
@@ -29,6 +31,11 @@ async function seedProject(role?: "owner" | "admin" | "member") {
 }
 
 describe("projectRouter", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
   it("creates a project with standard defaults and the caller as owner", async () => {
     const project = await createTestCaller().project.create({
       name: " Project ",
@@ -39,9 +46,45 @@ describe("projectRouter", () => {
       description: null,
       ...expectedSprintDefaults,
     });
-    expect(await db.query.projects.findFirst()).toEqual(project);
+    const { currentSprint, ...stored } = project;
+    expect(currentSprint).toBeNull();
+    expect(await db.query.projects.findFirst()).toEqual(stored);
     expect(await db.query.projectMembers.findMany()).toEqual([
       { projectId: project.id, userId: testSession.user.id, role: "owner" },
+    ]);
+    expect(
+      (
+        await db.query.views.findMany({
+          where: eq(views.projectId, project.id),
+        })
+      ).map(({ name, ownerUserId }) => ({ name, ownerUserId })),
+    ).toEqual([
+      { name: "Board", ownerUserId: null },
+      { name: "By person", ownerUserId: null },
+    ]);
+  });
+
+  it("repairs only missing workspace views and is idempotent", async () => {
+    const project = await createTestCaller().project.create({
+      name: "Defaults",
+    });
+
+    await db
+      .delete(views)
+      .where(and(eq(views.projectId, project.id), eq(views.name, "Board")));
+
+    await ensureDefaultViews(db, project.id);
+    await ensureDefaultViews(db, project.id);
+
+    expect(
+      (
+        await db.query.views.findMany({
+          where: eq(views.projectId, project.id),
+        })
+      ).map(({ name, ownerUserId }) => ({ name, ownerUserId })),
+    ).toEqual([
+      { name: "By person", ownerUserId: null },
+      { name: "Board", ownerUserId: null },
     ]);
   });
 
@@ -80,10 +123,13 @@ describe("projectRouter", () => {
     const project = await db.query.projects.findFirst({
       where: eq(projects.id, projectId),
     });
-    await expect(caller.list()).resolves.toEqual([project]);
+    await expect(caller.list()).resolves.toEqual([
+      { ...project, currentSprint: null },
+    ]);
     await expect(caller.getById({ projectId })).resolves.toEqual({
       ...project,
       role: "member",
+      currentSprint: null,
     });
   });
 
@@ -112,7 +158,9 @@ describe("projectRouter", () => {
     await expect(
       caller.delete({ projectId: project.id }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(await db.query.projects.findFirst()).toEqual(project);
+    const { currentSprint, ...stored } = project;
+    expect(currentSprint).toBeNull();
+    expect(await db.query.projects.findFirst()).toEqual(stored);
   });
 
   it.each(["owner", "admin"] as const)(
@@ -132,7 +180,9 @@ describe("projectRouter", () => {
       });
 
       expect(updated).toMatchObject({ id: projectId, ...settings });
-      expect(await db.query.projects.findFirst()).toEqual(updated);
+      const { currentSprint, ...stored } = updated;
+      expect(currentSprint).toBeNull();
+      expect(await db.query.projects.findFirst()).toEqual(stored);
     },
   );
 

@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { formatLocalDate, parseLocalDate } from "./local-date";
 
 export const DEFAULT_SPRINT_DURATION_WEEKS = 2;
 
-// Shared by the project router and the onboarding form so the rules stay in sync.
+// Shared by the project router and project forms so the rules stay in sync.
 export const projectName = z.string().trim().min(1).max(255);
 
 export const projectDetailsSchema = z.object({
@@ -19,7 +20,7 @@ export const sprintSetupSchema = z.discriminatedUnion("enabled", [
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a start date.")
       .refine(
-        (value) => !Number.isNaN(Date.parse(value)),
+        (value) => formatLocalDate(parseLocalDate(value)) === value,
         "Enter a valid date.",
       ),
     durationWeeks: z
