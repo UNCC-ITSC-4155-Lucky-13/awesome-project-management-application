@@ -83,6 +83,21 @@ export function validateSprint(
   }
 }
 
+/** Issues may stay in a sprint that has ended, but none can be added to one. */
+export function rejectPastSprint(
+  sprintNumber: string | null | undefined,
+  sprints: Sprint[],
+  now: Date,
+) {
+  const sprint = sprints.find((item) => item.sprintNumber === sprintNumber);
+  if (sprint && sprint.endDate <= now) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "You can't move issues to a past sprint.",
+    });
+  }
+}
+
 /** Reopening or assigning an unfinished issue to an elapsed sprint catches up immediately. */
 export function rolloverAssignment(
   sprintNumber: string | null | undefined,

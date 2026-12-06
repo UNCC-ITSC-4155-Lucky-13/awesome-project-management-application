@@ -1,7 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { projectMembers, projects, user, views } from "@/server/db/schema";
+import {
+  projectMembers,
+  projects,
+  stories,
+  storyAssignees,
+  user,
+  views,
+} from "@/server/db/schema";
 import {
   createTestCaller,
   db,
@@ -425,6 +432,51 @@ describe("memberRouter", () => {
           where: (v, { eq }) => eq(v.id, workspaceView!.id),
         }),
       ).toBeDefined();
+    });
+
+    it("unassigns the removed member from this project's issues only", async () => {
+      await createProject(secondProjectId, "Second Project");
+      await addMember(secondProjectId, "member-user", "member");
+      const [projectStory, otherStory] = await db
+        .insert(stories)
+        .values([
+          { projectId, creatorId: testSession.user.id, name: "Here" },
+          {
+            projectId: secondProjectId,
+            creatorId: testSession.user.id,
+            name: "Elsewhere",
+          },
+        ])
+        .returning();
+      await db.insert(storyAssignees).values([
+        { storyId: projectStory!.id, userId: "member-user" },
+        { storyId: projectStory!.id, userId: "admin-user" },
+        { storyId: otherStory!.id, userId: "member-user" },
+      ]);
+
+      await createTestCaller().member.remove({
+        projectId,
+        userId: "member-user",
+      });
+
+      const remaining = await db.query.storyAssignees.findMany({
+        columns: { storyId: true, userId: true },
+      });
+      expect(remaining).toHaveLength(2);
+      expect(remaining).toEqual(
+        expect.arrayContaining([
+          { storyId: projectStory!.id, userId: "admin-user" },
+          { storyId: otherStory!.id, userId: "member-user" },
+        ]),
+      );
+      // The remaining assignees can still be saved after the removal.
+      await expect(
+        createTestCaller().story.update({
+          id: projectStory!.id,
+          name: "Renamed",
+          assigneeIds: ["admin-user"],
+        }),
+      ).resolves.toMatchObject({ name: "Renamed" });
     });
 
     it("lets an admin remove a member", async () => {

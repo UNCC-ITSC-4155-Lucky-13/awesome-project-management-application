@@ -1,11 +1,28 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { PlusIcon } from "lucide-react";
+
 import { api } from "@/trpc/react";
 import { Spinner } from "@/components/ui/spinner";
 import { Typography } from "@/app/_components/typography";
 import { BoardLayout } from "@/app/_components/board-layout";
 import { IssueCard } from "@/app/_components/issue-card";
+import { IssueDropZone } from "@/app/_components/issue-drop-zone";
+import { IssueEditor } from "@/app/_components/issue-editor";
+import {
+  useUpdateIssue,
+  type IssueChanges,
+} from "@/app/_components/use-update-issue";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { isPastSprintNumber } from "@/lib/sprint";
 import type { RouterOutputs } from "@/trpc/react";
 import type { ViewConfiguration, ViewIssueField } from "@/server/db/schema";
 
@@ -22,6 +39,56 @@ function columnLabel(key: string) {
 }
 
 type Story = RouterOutputs["story"]["list"][number];
+type Member = RouterOutputs["member"]["list"][number];
+type Sprint = RouterOutputs["sprint"]["listSprints"][number];
+type CreateContext = { column?: string; sprintNumber?: string };
+
+function CreateIssueDialog({
+  projectId,
+  context,
+  statusOptions,
+  members,
+  sprints,
+  onClose,
+}: {
+  projectId: string;
+  context: CreateContext | null;
+  statusOptions: string[];
+  members: Member[];
+  sprints: Sprint[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={context !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      {context && (
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Create issue</DialogTitle>
+            <DialogDescription>Add an issue to this project.</DialogDescription>
+          </DialogHeader>
+          <IssueEditor
+            key={`${context.column ?? ""}:${context.sprintNumber ?? ""}`}
+            projectId={projectId}
+            initialValues={{
+              column: context.column ?? "backlog",
+              sprintNumber: context.sprintNumber,
+            }}
+            statusOptions={statusOptions}
+            members={members}
+            sprints={sprints}
+            onSaved={onClose}
+            onCancel={onClose}
+          />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
 
 function assigneeKey(story: Story) {
   if (story.assignees.length === 0) return "__none__";
@@ -45,6 +112,17 @@ function dimensionKey(story: Story, field: ViewIssueField) {
   return story.column;
 }
 
+/** What dropping an issue into a group of this field changes. */
+function changesForGroup(field: ViewIssueField, key: string): IssueChanges {
+  if (field === "assignee") {
+    return { assigneeIds: key === "__none__" ? [] : key.split(",") };
+  }
+  if (field === "sprint") {
+    return { sprintNumber: key === "__unscheduled__" ? null : key };
+  }
+  return { column: key };
+}
+
 function dimensionLabel(story: Story, field: ViewIssueField, key: string) {
   if (field === "assignee") return assigneeLabel(story);
   if (field === "sprint") {
@@ -60,6 +138,9 @@ export function ViewRenderer({
   projectId: string;
   configuration: ViewConfiguration;
 }) {
+  const [createContext, setCreateContext] = useState<CreateContext | null>(
+    null,
+  );
   const {
     data: stories,
     isLoading,
@@ -88,14 +169,20 @@ export function ViewRenderer({
       return params;
     }, [projectId, configuration]),
   );
-  const { data: members = [], error: membersError } = api.member.list.useQuery({
-    projectId,
-  });
+  const {
+    data: members = [],
+    error: membersError,
+    isLoading: membersLoading,
+  } = api.member.list.useQuery({ projectId });
   const {
     data: sprints = [],
     isLoading: sprintsLoading,
     error: sprintsError,
   } = api.sprint.listSprints.useQuery({ projectId });
+  const { updateIssue, pendingIssueId } = useUpdateIssue({
+    projectId,
+    sprints,
+  });
 
   const storyList = useMemo(() => stories ?? [], [stories]);
   const grouping =
@@ -152,19 +239,62 @@ export function ViewRenderer({
       .map(([key, label]) => ({ key, label }));
   }, [rowSplit, storyList]);
 
-  const statusColumns =
+  const statusOptions =
     grouping === "status" ? configuredColumns : DEFAULT_COLUMNS;
-  const sprintOptions = useMemo(
-    () => [
-      ...new Set([
-        ...storyList.flatMap((story) =>
-          story.sprintNumber ? [story.sprintNumber] : [],
-        ),
-        ...sprints.map((sprint) => sprint.sprintNumber),
-      ]),
-    ],
-    [sprints, storyList],
-  );
+
+  const filteredStatus =
+    configuration.filters?.column ?? configuration.filters?.status;
+  const filteredSprint = configuration.filters?.sprintNumber;
+  // New issues never start in a sprint that has ended.
+  const prefillSprint = (sprint: string | null | undefined) =>
+    sprint &&
+    sprint !== "__unscheduled__" &&
+    !isPastSprintNumber(sprint, sprints)
+      ? { sprintNumber: sprint }
+      : {};
+  // Without a status filter, start in the first column the view shows so the
+  // new issue stays visible.
+  const defaultStatus =
+    filteredStatus ??
+    (grouping === "status" ? configuredColumns[0] : undefined);
+  const createDefaultContext: CreateContext = {
+    ...(defaultStatus ? { column: defaultStatus } : {}),
+    ...prefillSprint(filteredSprint),
+  };
+  const openCreate = () => setCreateContext(createDefaultContext);
+  const openCreateForCell = (columnKey?: string, rowKey?: string) => {
+    const column =
+      grouping === "status"
+        ? columnKey
+        : rowSplit === "status"
+          ? rowKey
+          : defaultStatus;
+    const sprint =
+      grouping === "sprint"
+        ? columnKey
+        : rowSplit === "sprint"
+          ? rowKey
+          : filteredSprint;
+
+    setCreateContext({
+      ...(column ? { column } : {}),
+      ...prefillSprint(sprint),
+    });
+  };
+  const dropIssue = (
+    issueId: string,
+    columnKey: string,
+    rowKey: string | undefined,
+  ) => {
+    const story = storyList.find((item) => item.id === issueId);
+    if (!story) return;
+    updateIssue(story, {
+      ...changesForGroup(grouping, columnKey),
+      ...(rowSplit && rowKey !== undefined
+        ? changesForGroup(rowSplit, rowKey)
+        : {}),
+    });
+  };
 
   const renderCell = useCallback(
     (columnKey: string, rowKey: string | undefined) => {
@@ -190,16 +320,16 @@ export function ViewRenderer({
         <IssueCard
           key={story.id}
           issue={story}
-          statusColumns={statusColumns}
           members={members}
-          sprintOptions={sprintOptions}
+          draggable
+          pending={pendingIssueId === story.id}
         />
       ));
     },
-    [grouping, members, rowSplit, sprintOptions, statusColumns, storyList],
+    [grouping, members, pendingIssueId, rowSplit, storyList],
   );
 
-  if (isLoading || sprintsLoading) {
+  if (isLoading || membersLoading || sprintsLoading) {
     return <Spinner className="mx-auto my-8" />;
   }
 
@@ -219,21 +349,70 @@ export function ViewRenderer({
 
   if (storyList.length === 0) {
     return (
-      <div className="text-muted-foreground flex flex-col items-center justify-center py-16 text-center">
-        <Typography variant="h3">No issues</Typography>
-        <p className="mt-2 text-sm">
-          No issues match this view&apos;s configuration.
-        </p>
-      </div>
+      <>
+        <div className="text-muted-foreground flex flex-col items-center justify-center gap-3 py-16 text-center">
+          <Typography variant="h3">No issues</Typography>
+          <p className="text-sm">
+            No issues match this view&apos;s configuration.
+          </p>
+          <Button onClick={openCreate}>
+            <PlusIcon aria-hidden />
+            Create issue
+          </Button>
+        </div>
+        <CreateIssueDialog
+          projectId={projectId}
+          context={createContext}
+          statusOptions={statusOptions}
+          members={members}
+          sprints={sprints}
+          onClose={() => setCreateContext(null)}
+        />
+      </>
     );
   }
 
   return (
-    <BoardLayout
-      columns={columnDefinitions}
-      rows={rows}
-      renderCell={renderCell}
-      className="min-h-0"
-    />
+    <>
+      <div className="mb-3 flex justify-end">
+        <Button size="sm" onClick={openCreate}>
+          <PlusIcon aria-hidden />
+          Create issue
+        </Button>
+      </div>
+      <BoardLayout
+        columns={columnDefinitions}
+        rows={rows}
+        renderCell={(columnKey, rowKey) => {
+          const cell = renderCell(columnKey, rowKey);
+          return (
+            <IssueDropZone
+              className="flex min-h-24 flex-1 flex-col gap-2"
+              onDropIssue={(issueId) => dropIssue(issueId, columnKey, rowKey)}
+            >
+              {cell}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="self-start"
+                onClick={() => openCreateForCell(columnKey, rowKey)}
+              >
+                <PlusIcon aria-hidden />
+                Add issue
+              </Button>
+            </IssueDropZone>
+          );
+        }}
+        className="min-h-0"
+      />
+      <CreateIssueDialog
+        projectId={projectId}
+        context={createContext}
+        statusOptions={statusOptions}
+        members={members}
+        sprints={sprints}
+        onClose={() => setCreateContext(null)}
+      />
+    </>
   );
 }

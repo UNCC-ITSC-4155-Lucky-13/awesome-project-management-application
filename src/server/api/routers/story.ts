@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { projectMiddleware } from "@/server/api/project-middleware";
 import {
+  rejectPastSprint,
   rolloverAssignment,
   validateSprint,
 } from "@/server/lib/project-sprints";
@@ -13,7 +14,61 @@ import {
   scheduleHorizon,
   withSprint,
 } from "@/server/lib/sprints";
-import { comments, stories, storyAssignees } from "@/server/db/schema";
+import {
+  comments,
+  projectMembers,
+  stories,
+  storyAssignees,
+} from "@/server/db/schema";
+import type { db } from "@/server/db";
+
+type Database = typeof db;
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+const STORY_COLUMNS = ["backlog", "todo", "in_progress", "done"] as const;
+
+function validateColumn(column: string | undefined, currentColumn?: string) {
+  if (
+    column !== undefined &&
+    column !== currentColumn &&
+    !STORY_COLUMNS.some((allowed) => allowed === column)
+  ) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Status is not available in this project",
+    });
+  }
+}
+
+async function validateAssignees(
+  database: Transaction,
+  projectId: string,
+  assigneeIds: string[] | undefined,
+) {
+  if (!assigneeIds?.length) return;
+  if (new Set(assigneeIds).size !== assigneeIds.length) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Assignees must not be duplicated",
+    });
+  }
+
+  const members = await database.query.projectMembers.findMany({
+    where: and(
+      eq(projectMembers.projectId, projectId),
+      inArray(projectMembers.userId, assigneeIds),
+    ),
+    columns: { userId: true },
+  });
+
+  if (members.length !== new Set(assigneeIds).size) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "All assignees must be members of this project",
+    });
+  }
+}
+
 export const storyRouter = createTRPCRouter({
   create: protectedProcedure
     .input(
@@ -21,7 +76,7 @@ export const storyRouter = createTRPCRouter({
         projectId: z.string().uuid(),
         name: z.string().min(1),
         description: z.string().optional(),
-        storyPoints: z.number().int().optional(),
+        storyPoints: z.number().int().min(0).optional(),
         column: z.string().optional().default("backlog"),
         sprintNumber: z
           .string()
@@ -33,6 +88,8 @@ export const storyRouter = createTRPCRouter({
     )
     .use(projectMiddleware)
     .mutation(async ({ ctx, input }) => {
+      validateColumn(input.column);
+      await validateAssignees(ctx.db, input.projectId, input.assigneeIds);
       const assignmentSprints = input.sprintNumber
         ? calculateSprints(
             ctx.changes,
@@ -45,6 +102,7 @@ export const storyRouter = createTRPCRouter({
           )
         : ctx.sprints;
       validateSprint(input.sprintNumber, ctx.project, assignmentSprints);
+      rejectPastSprint(input.sprintNumber, assignmentSprints, ctx.now);
       return await ctx.db.transaction(async (tx) => {
         const [newStory] = await tx
           .insert(stories)
@@ -55,13 +113,7 @@ export const storyRouter = createTRPCRouter({
             description: input.description,
             storyPoints: input.storyPoints,
             column: input.column,
-            sprintNumber: rolloverAssignment(
-              input.sprintNumber,
-              input.column,
-              assignmentSprints,
-              ctx.currentSprint,
-              ctx.now,
-            ),
+            sprintNumber: input.sprintNumber,
             lastMovedAt: new Date(),
           })
           .returning();
@@ -90,7 +142,14 @@ export const storyRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const story = await ctx.db.query.stories.findFirst({
         where: eq(stories.id, input.id),
-        with: { assignees: { with: { user: true } } },
+        with: {
+          creator: { columns: { id: true, name: true, image: true } },
+          assignees: {
+            with: {
+              user: { columns: { id: true, name: true, image: true } },
+            },
+          },
+        },
       });
 
       if (!story) throw new TRPCError({ code: "NOT_FOUND" });
@@ -120,7 +179,7 @@ export const storyRouter = createTRPCRouter({
           .regex(/^\d{4}-\d+$/, "Sprint must be format YYYY-N")
           .optional()
           .nullable(),
-        storyPoints: z.number().int().optional().nullable(),
+        storyPoints: z.number().int().min(0).optional().nullable(),
         assigneeIds: z.array(z.string()).optional(),
       }),
     )
@@ -142,6 +201,8 @@ export const storyRouter = createTRPCRouter({
       });
 
       if (!story) throw new TRPCError({ code: "NOT_FOUND" });
+      validateColumn(input.column, story.column);
+      await validateAssignees(ctx.db, story.projectId, assigneeIds);
 
       const sprintNumber =
         input.sprintNumber === undefined
@@ -159,6 +220,10 @@ export const storyRouter = createTRPCRouter({
           )
         : ctx.sprints;
       validateSprint(input.sprintNumber, ctx.project, assignmentSprints);
+      // Saving an issue that already sits in an ended sprint stays allowed.
+      if (sprintNumber !== story.sprintNumber) {
+        rejectPastSprint(sprintNumber, assignmentSprints, ctx.now);
+      }
       return await ctx.db.transaction(async (tx) => {
         const finalUpdate: Partial<typeof stories.$inferInsert> = {
           ...updateData,

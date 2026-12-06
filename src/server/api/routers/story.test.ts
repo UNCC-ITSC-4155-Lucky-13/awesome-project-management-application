@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { comments, projects, stories, user } from "@/server/db/schema";
+import {
+  comments,
+  projectMembers,
+  projects,
+  stories,
+  user,
+} from "@/server/db/schema";
 import {
   createTestCaller,
   db,
@@ -54,6 +60,11 @@ describe("storyRouter", () => {
         email: "user2@example.com",
         emailVerified: true,
       });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: assigneeId,
+        role: "member",
+      });
 
       const story = await createTestCaller().story.create({
         projectId: project.id,
@@ -80,6 +91,75 @@ describe("storyRouter", () => {
           sprintNumber: "2026_1",
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects statuses that are not supported", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Invalid status",
+          column: "blocked",
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects assignees who are not project members", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Invalid assignee",
+          assigneeIds: ["not-a-project-member"],
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects duplicate assignee IDs", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Duplicate assignee",
+          assigneeIds: ["test-user", "test-user"],
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Assignees must not be duplicated",
+      });
+    });
+
+    it("rejects negative story points", async () => {
+      const project = await setupProject();
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Negative",
+          storyPoints: -3,
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects issues created in a sprint that has ended", async () => {
+      const project = await setupProject();
+      // Sprint 2026-1 runs Jan 5-19, so it has ended by Feb 1.
+      vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+      await expect(
+        createTestCaller().story.create({
+          projectId: project.id,
+          name: "Too late",
+          sprintNumber: "2026-1",
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: "You can't move issues to a past sprint.",
+      });
+      expect(await db.query.stories.findMany()).toHaveLength(0);
     });
   });
 
@@ -193,6 +273,10 @@ describe("storyRouter", () => {
           emailVerified: true,
         },
       ]);
+      await db.insert(projectMembers).values([
+        { projectId: project.id, userId: "user-a", role: "member" },
+        { projectId: project.id, userId: "user-b", role: "member" },
+      ]);
 
       const story = await createTestCaller().story.create({
         projectId: project.id,
@@ -220,6 +304,11 @@ describe("storyRouter", () => {
         name: "C",
         email: "c@example.com",
         emailVerified: true,
+      });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-c",
+        role: "member",
       });
 
       const story = await createTestCaller().story.create({
@@ -253,6 +342,88 @@ describe("storyRouter", () => {
           sprintNumber: "2026_1",
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("rejects negative story points", async () => {
+      const project = await setupProject();
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Test",
+      });
+
+      await expect(
+        createTestCaller().story.update({ id: story.id, storyPoints: -3 }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    describe("past sprints", () => {
+      const seedDoneStory = async (projectId: string) => {
+        const [story] = await db
+          .insert(stories)
+          .values({
+            projectId,
+            creatorId: "test-user",
+            name: "Shipped",
+            column: "done",
+            sprintNumber: "2026-1",
+          })
+          .returning();
+        return story!;
+      };
+
+      it("rejects moving an issue into a sprint that has ended", async () => {
+        const project = await setupProject();
+        const story = await createTestCaller().story.create({
+          projectId: project.id,
+          name: "Test",
+        });
+        vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+        await expect(
+          createTestCaller().story.update({
+            id: story.id,
+            sprintNumber: "2026-1",
+          }),
+        ).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message: "You can't move issues to a past sprint.",
+        });
+        expect(
+          await db.query.stories.findFirst({
+            where: (table, { eq }) => eq(table.id, story.id),
+          }),
+        ).toMatchObject({ sprintNumber: null });
+      });
+
+      it("still saves an issue that stays in its ended sprint", async () => {
+        const project = await setupProject();
+        const story = await seedDoneStory(project.id);
+        vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+        await expect(
+          createTestCaller().story.update({
+            id: story.id,
+            name: "Renamed",
+            sprintNumber: "2026-1",
+          }),
+        ).resolves.toMatchObject({ name: "Renamed", sprintNumber: "2026-1" });
+      });
+
+      it("lets an issue leave its ended sprint", async () => {
+        const project = await setupProject();
+        const story = await seedDoneStory(project.id);
+        vi.setSystemTime(new Date("2026-02-01T00:00:00Z"));
+
+        await expect(
+          createTestCaller().story.update({ id: story.id, sprintNumber: null }),
+        ).resolves.toMatchObject({ sprintNumber: null });
+        await expect(
+          createTestCaller().story.update({
+            id: story.id,
+            sprintNumber: "2026-2",
+          }),
+        ).resolves.toMatchObject({ sprintNumber: "2026-2" });
+      });
     });
   });
 
@@ -299,6 +470,11 @@ describe("storyRouter", () => {
         name: "D",
         email: "d@example.com",
         emailVerified: true,
+      });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-d",
+        role: "member",
       });
 
       const story = await createTestCaller().story.create({
@@ -412,6 +588,11 @@ describe("storyRouter", () => {
         email: "filter@example.com",
         emailVerified: true,
       });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-filter",
+        role: "member",
+      });
 
       await createTestCaller().story.create({
         projectId: project.id,
@@ -440,6 +621,11 @@ describe("storyRouter", () => {
         email: "assigned-filter-25@example.com",
         emailVerified: true,
       });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-unassigned-filter-25",
+        role: "member",
+      });
 
       await createTestCaller().story.create({
         projectId: project.id,
@@ -467,6 +653,11 @@ describe("storyRouter", () => {
         email: "card@example.com",
         emailVerified: true,
         image: "https://example.com/avatar.png",
+      });
+      await db.insert(projectMembers).values({
+        projectId: project.id,
+        userId: "user-card",
+        role: "member",
       });
 
       await createTestCaller().story.create({
@@ -622,6 +813,29 @@ describe("storyRouter", () => {
       const fetched = await createTestCaller().story.getById({ id: story.id });
       expect(fetched.name).toBe("Get Me");
       expect(fetched.assignees).toBeDefined();
+      expect(fetched.creator).toMatchObject({
+        id: testSession.user.id,
+        name: testSession.user.name,
+      });
+      expect(fetched.creator).not.toHaveProperty("email");
+    });
+
+    it("does not return a story when the route project does not match", async () => {
+      const project = await setupProject();
+      const otherProject = await createTestCaller().project.create({
+        name: "Other project",
+      });
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Private to its project",
+      });
+
+      await expect(
+        createTestCaller().story.getById({
+          id: story.id,
+          projectId: otherProject.id,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
     it("hides stories requested under a different project route", async () => {
