@@ -101,6 +101,8 @@ export function IssueEditor({
   const [assigneeIds, setAssigneeIds] = useState(
     initialValues?.assigneeIds ?? [],
   );
+  const [titleError, setTitleError] = useState<string>();
+  const [pointsError, setPointsError] = useState<string>();
   const [errorMessage, setErrorMessage] = useState<string>();
   const isPending = createStory.isPending || updateStory.isPending;
   const statuses = [
@@ -135,25 +137,24 @@ export function IssueEditor({
     if (submitting.current) return;
 
     const trimmedName = name.trim();
-    if (!trimmedName) {
-      setErrorMessage("Enter an issue title.");
-      return;
-    }
-    if (trimmedName.length > 255) {
-      setErrorMessage("Issue titles must be 255 characters or fewer.");
-      return;
-    }
+    const nextTitleError = !trimmedName
+      ? "Enter an issue title."
+      : trimmedName.length > 255
+        ? "Issue titles must be 255 characters or fewer."
+        : undefined;
     const parsedPoints =
       storyPoints === "" ? null : Number.parseInt(storyPoints, 10);
-    if (
+    const nextPointsError =
       storyPoints !== "" &&
       (!Number.isInteger(parsedPoints) || Number(storyPoints) !== parsedPoints)
-    ) {
-      setErrorMessage("Story points must be a whole number.");
-      return;
-    }
-    if (parsedPoints !== null && parsedPoints < 0) {
-      setErrorMessage("Story points can't be negative.");
+        ? "Story points must be a whole number."
+        : parsedPoints !== null && parsedPoints < 0
+          ? "Story points can't be negative."
+          : undefined;
+    setTitleError(nextTitleError);
+    setPointsError(nextPointsError);
+    if (nextTitleError || nextPointsError) {
+      setErrorMessage(undefined);
       return;
     }
 
@@ -213,7 +214,7 @@ export function IssueEditor({
   return (
     <form noValidate onSubmit={(event) => void submit(event)}>
       <FieldGroup>
-        <Field>
+        <Field data-invalid={titleError ? true : undefined}>
           <FieldLabel htmlFor="issue-title">Title</FieldLabel>
           <Input
             id="issue-title"
@@ -221,12 +222,15 @@ export function IssueEditor({
             maxLength={255}
             value={name}
             disabled={isPending}
-            aria-invalid={errorMessage && !name.trim() ? true : undefined}
+            aria-invalid={titleError ? true : undefined}
+            aria-describedby={titleError ? "issue-title-error" : undefined}
             onChange={(event) => {
               setName(event.target.value);
+              setTitleError(undefined);
               setErrorMessage(undefined);
             }}
           />
+          <FieldError id="issue-title-error">{titleError}</FieldError>
         </Field>
 
         <Field>
@@ -268,7 +272,7 @@ export function IssueEditor({
             </Select>
           </Field>
 
-          <Field>
+          <Field data-invalid={pointsError ? true : undefined}>
             <FieldLabel htmlFor="issue-points">Story points</FieldLabel>
             <Input
               id="issue-points"
@@ -277,11 +281,15 @@ export function IssueEditor({
               step={1}
               value={storyPoints}
               disabled={isPending}
+              aria-invalid={pointsError ? true : undefined}
+              aria-describedby={pointsError ? "issue-points-error" : undefined}
               onChange={(event) => {
                 setStoryPoints(event.target.value);
+                setPointsError(undefined);
                 setErrorMessage(undefined);
               }}
             />
+            <FieldError id="issue-points-error">{pointsError}</FieldError>
           </Field>
         </div>
 
