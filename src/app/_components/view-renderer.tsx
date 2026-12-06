@@ -8,7 +8,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { Typography } from "@/app/_components/typography";
 import { BoardLayout } from "@/app/_components/board-layout";
 import { IssueCard } from "@/app/_components/issue-card";
+import { IssueDropZone } from "@/app/_components/issue-drop-zone";
 import { IssueEditor } from "@/app/_components/issue-editor";
+import {
+  useUpdateIssue,
+  type IssueChanges,
+} from "@/app/_components/use-update-issue";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -107,6 +112,17 @@ function dimensionKey(story: Story, field: ViewIssueField) {
   return story.column;
 }
 
+/** What dropping an issue into a group of this field changes. */
+function changesForGroup(field: ViewIssueField, key: string): IssueChanges {
+  if (field === "assignee") {
+    return { assigneeIds: key === "__none__" ? [] : key.split(",") };
+  }
+  if (field === "sprint") {
+    return { sprintNumber: key === "__unscheduled__" ? null : key };
+  }
+  return { column: key };
+}
+
 function dimensionLabel(story: Story, field: ViewIssueField, key: string) {
   if (field === "assignee") return assigneeLabel(story);
   if (field === "sprint") {
@@ -163,6 +179,10 @@ export function ViewRenderer({
     isLoading: sprintsLoading,
     error: sprintsError,
   } = api.sprint.listSprints.useQuery({ projectId });
+  const { updateIssue, pendingIssueId } = useUpdateIssue({
+    projectId,
+    sprints,
+  });
 
   const storyList = useMemo(() => stories ?? [], [stories]);
   const grouping =
@@ -219,8 +239,6 @@ export function ViewRenderer({
       .map(([key, label]) => ({ key, label }));
   }, [rowSplit, storyList]);
 
-  const statusColumns =
-    grouping === "status" ? configuredColumns : DEFAULT_COLUMNS;
   const statusOptions =
     grouping === "status" ? configuredColumns : DEFAULT_COLUMNS;
 
@@ -263,17 +281,20 @@ export function ViewRenderer({
       ...prefillSprint(sprint),
     });
   };
-  const sprintOptions = useMemo(
-    () => [
-      ...new Set([
-        ...storyList.flatMap((story) =>
-          story.sprintNumber ? [story.sprintNumber] : [],
-        ),
-        ...sprints.map((sprint) => sprint.sprintNumber),
-      ]),
-    ],
-    [sprints, storyList],
-  );
+  const dropIssue = (
+    issueId: string,
+    columnKey: string,
+    rowKey: string | undefined,
+  ) => {
+    const story = storyList.find((item) => item.id === issueId);
+    if (!story) return;
+    updateIssue(story, {
+      ...changesForGroup(grouping, columnKey),
+      ...(rowSplit && rowKey !== undefined
+        ? changesForGroup(rowSplit, rowKey)
+        : {}),
+    });
+  };
 
   const renderCell = useCallback(
     (columnKey: string, rowKey: string | undefined) => {
@@ -299,13 +320,13 @@ export function ViewRenderer({
         <IssueCard
           key={story.id}
           issue={story}
-          statusColumns={statusColumns}
           members={members}
-          sprintOptions={sprintOptions}
+          draggable
+          pending={pendingIssueId === story.id}
         />
       ));
     },
-    [grouping, members, rowSplit, sprintOptions, statusColumns, storyList],
+    [grouping, members, pendingIssueId, rowSplit, storyList],
   );
 
   if (isLoading || membersLoading || sprintsLoading) {
@@ -365,7 +386,10 @@ export function ViewRenderer({
         renderCell={(columnKey, rowKey) => {
           const cell = renderCell(columnKey, rowKey);
           return (
-            <div className="flex flex-col gap-2">
+            <IssueDropZone
+              className="flex min-h-24 flex-1 flex-col gap-2"
+              onDropIssue={(issueId) => dropIssue(issueId, columnKey, rowKey)}
+            >
               {cell}
               <Button
                 variant="ghost"
@@ -376,7 +400,7 @@ export function ViewRenderer({
                 <PlusIcon aria-hidden />
                 Add issue
               </Button>
-            </div>
+            </IssueDropZone>
           );
         }}
         className="min-h-0"
