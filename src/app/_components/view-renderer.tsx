@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { isPastSprintNumber } from "@/lib/sprint";
 import type { RouterOutputs } from "@/trpc/react";
 import type { ViewConfiguration, ViewIssueField } from "@/server/db/schema";
 
@@ -226,9 +227,21 @@ export function ViewRenderer({
   const filteredStatus =
     configuration.filters?.column ?? configuration.filters?.status;
   const filteredSprint = configuration.filters?.sprintNumber;
+  // New issues never start in a sprint that has ended.
+  const prefillSprint = (sprint: string | null | undefined) =>
+    sprint &&
+    sprint !== "__unscheduled__" &&
+    !isPastSprintNumber(sprint, sprints)
+      ? { sprintNumber: sprint }
+      : {};
+  // Without a status filter, start in the first column the view shows so the
+  // new issue stays visible.
+  const defaultStatus =
+    filteredStatus ??
+    (grouping === "status" ? configuredColumns[0] : undefined);
   const createDefaultContext: CreateContext = {
-    ...(filteredStatus ? { column: filteredStatus } : {}),
-    ...(filteredSprint ? { sprintNumber: filteredSprint } : {}),
+    ...(defaultStatus ? { column: defaultStatus } : {}),
+    ...prefillSprint(filteredSprint),
   };
   const openCreate = () => setCreateContext(createDefaultContext);
   const openCreateForCell = (columnKey?: string, rowKey?: string) => {
@@ -237,7 +250,7 @@ export function ViewRenderer({
         ? columnKey
         : rowSplit === "status"
           ? rowKey
-          : filteredStatus;
+          : defaultStatus;
     const sprint =
       grouping === "sprint"
         ? columnKey
@@ -247,9 +260,7 @@ export function ViewRenderer({
 
     setCreateContext({
       ...(column ? { column } : {}),
-      ...(sprint && sprint !== "__unscheduled__"
-        ? { sprintNumber: sprint }
-        : {}),
+      ...prefillSprint(sprint),
     });
   };
   const sprintOptions = useMemo(
