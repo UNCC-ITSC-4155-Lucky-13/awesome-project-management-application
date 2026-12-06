@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatSprintLabel,
   getInclusiveSprintEndDate,
+  getSprintCalendarDate,
   isPastSprintNumber,
 } from "./sprint";
 
@@ -48,10 +49,28 @@ describe("isPastSprintNumber", () => {
   });
 });
 
+describe("getSprintCalendarDate", () => {
+  it.each([
+    ["2026-11-30T00:00:00Z", "UTC midnight"],
+    ["2026-11-30T05:00:00Z", "New York midnight (EST)"],
+    ["2026-11-30T04:00:00Z", "New York midnight (EDT)"],
+    ["2026-11-29T23:00:00Z", "EDT midnight after a fixed-length DST drift"],
+    ["2026-11-29T15:00:00Z", "Tokyo midnight"],
+  ])("maps %s (%s) to Nov 30", (boundary) => {
+    expect(getSprintCalendarDate(new Date(boundary))).toEqual(
+      new Date("2026-11-30T00:00:00Z"),
+    );
+  });
+});
+
 describe("getInclusiveSprintEndDate", () => {
-  it("returns the last included instant before the exclusive end", () => {
-    expect(getInclusiveSprintEndDate(new Date("2026-12-14T00:00:00Z"))).toEqual(
-      new Date("2026-12-13T23:59:59.999Z"),
+  it.each([
+    "2026-12-14T00:00:00Z",
+    "2026-12-14T05:00:00Z",
+    "2026-12-13T23:00:00Z",
+  ])("returns the day before the exclusive end %s", (end) => {
+    expect(getInclusiveSprintEndDate(new Date(end))).toEqual(
+      new Date("2026-12-13T00:00:00Z"),
     );
   });
 });

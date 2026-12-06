@@ -4,14 +4,15 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  GripVerticalIcon,
-  Loader2Icon,
 } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { IssueCard } from "@/app/_components/issue-card";
+import { IssueDropZone } from "@/app/_components/issue-drop-zone";
 import { Typography } from "@/app/_components/typography";
+import { useUpdateIssue } from "@/app/_components/use-update-issue";
+import { ViewRenderer } from "@/app/_components/view-renderer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -23,12 +24,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { toast } from "@/components/ui/toast";
-import { formatSprintLabel, getInclusiveSprintEndDate } from "@/lib/sprint";
+import {
+  formatSprintLabel,
+  getInclusiveSprintEndDate,
+  getSprintCalendarDate,
+  isPastSprint,
+} from "@/lib/sprint";
 import { api, type RouterOutputs } from "@/trpc/react";
+import type { ViewConfiguration } from "@/server/db/schema";
 
 type Story = RouterOutputs["story"]["list"][number];
 type Sprint = RouterOutputs["sprint"]["listSprints"][number];
+type Member = RouterOutputs["member"]["list"][number];
 
 const RANGE_OPTIONS = [
   { value: "3-6", label: "3 past / 6 future", pastCount: 3, futureCount: 6 },
@@ -41,6 +48,11 @@ const RANGE_OPTIONS = [
   },
 ] as const;
 
+// The default Board view's layout: one column per status, scrolling sideways.
+const SPRINTS_DISABLED_VIEW: ViewConfiguration = {
+  grouping: { column: "status", row: null },
+};
+
 const STATUS_COLUMNS = [
   { value: "backlog", label: "Backlog" },
   { value: "todo", label: "To do" },
@@ -48,6 +60,7 @@ const STATUS_COLUMNS = [
   { value: "done", label: "Done" },
 ] as const;
 
+// Takes calendar dates from getSprintCalendarDate/getInclusiveSprintEndDate.
 const formatDate = (date: Date) =>
   new Intl.DateTimeFormat(undefined, {
     month: "short",
@@ -55,10 +68,6 @@ const formatDate = (date: Date) =>
     year: "numeric",
     timeZone: "UTC",
   }).format(date);
-
-function isPastSprint(sprint: Sprint) {
-  return sprint.endDate.getTime() <= Date.now();
-}
 
 function getSprintIssues(issues: Story[], sprintNumber: string) {
   return issues.filter((issue) => issue.sprintNumber === sprintNumber);
@@ -68,59 +77,23 @@ function getPoints(issues: Story[]) {
   return issues.reduce((total, issue) => total + (issue.storyPoints ?? 0), 0);
 }
 
-function PlannerIssue({ issue, moving }: { issue: Story; moving: boolean }) {
-  const [dragging, setDragging] = useState(false);
-
-  return (
-    <div
-      draggable={!moving}
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", issue.id);
-        setDragging(true);
-      }}
-      onDragEnd={() => setDragging(false)}
-      className={`cursor-grab active:cursor-grabbing ${
-        dragging ? "opacity-50" : ""
-      }`}
-    >
-      <IssueCard
-        issue={issue}
-        showSprint={false}
-        dragHandle={
-          <GripVerticalIcon
-            className="text-muted-foreground size-4 shrink-0"
-            aria-hidden="true"
-          />
-        }
-      />
-    </div>
-  );
-}
-
 function StatusColumn({
   label,
   issues,
-  movingId,
-  dropTarget,
-  onDrop,
+  members,
+  pendingIssueId,
+  onDropIssue,
 }: {
   label: string;
   issues: Story[];
-  movingId: string | null;
-  dropTarget: string | null;
-  onDrop: (event: React.DragEvent<HTMLDivElement>) => void;
+  members: Member[];
+  pendingIssueId: string | undefined;
+  onDropIssue: (issueId: string) => void;
 }) {
   return (
-    <div
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-      }}
-      onDrop={onDrop}
-      className={`min-h-32 rounded-xl border border-dashed p-3 pb-5 transition-colors ${
-        dropTarget ? "border-primary bg-primary/5" : "border-border"
-      }`}
+    <IssueDropZone
+      onDropIssue={onDropIssue}
+      className="min-h-32 rounded-xl border border-dashed p-3 pb-5"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <Typography variant="h6" as="h4">
@@ -131,38 +104,40 @@ function StatusColumn({
       <div className="space-y-3">
         {issues.length > 0 ? (
           issues.map((issue) => (
-            <PlannerIssue
+            <IssueCard
               key={issue.id}
               issue={issue}
-              moving={movingId === issue.id}
+              members={members}
+              draggable
+              showSprint={false}
+              pending={pendingIssueId === issue.id}
             />
           ))
         ) : (
           <Typography variant="caption">Drop issues here</Typography>
         )}
       </div>
-    </div>
+    </IssueDropZone>
   );
 }
 
 function SprintSection({
   sprint,
   issues,
-  allIssues,
+  members,
   current,
   past,
-  movingId,
-  onMove,
+  pendingIssueId,
+  onDropIssue,
 }: {
   sprint: Sprint;
   issues: Story[];
-  allIssues: Story[];
+  members: Member[];
   current: boolean;
   past: boolean;
-  movingId: string | null;
-  onMove: (issue: Story, sprintNumber: string | null, column: string) => void;
+  pendingIssueId: string | undefined;
+  onDropIssue: (issueId: string, column: string) => void;
 }) {
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const label = formatSprintLabel(sprint.sprintNumber) ?? sprint.sprintNumber;
 
   return (
@@ -191,7 +166,7 @@ function SprintSection({
                 {label}
               </Typography>
               <Typography variant="caption">
-                {formatDate(sprint.startDate)} -{" "}
+                {formatDate(getSprintCalendarDate(sprint.startDate))} -{" "}
                 {formatDate(getInclusiveSprintEndDate(sprint.endDate))}
               </Typography>
             </div>
@@ -205,28 +180,21 @@ function SprintSection({
           role="region"
           aria-label="Sprint status categories"
           tabIndex={0}
-          className="w-full min-w-0 overflow-x-auto pt-4 pb-4"
+          className="relative w-full min-w-0 overflow-x-auto pt-4 pb-4"
         >
           <div className="grid w-full grid-cols-[repeat(4,minmax(16rem,1fr))] gap-4">
             {STATUS_COLUMNS.map((column) => {
               const columnIssues = issues.filter(
                 (issue) => issue.column === column.value,
               );
-              const target = `${sprint.sprintNumber}:${column.value}`;
               return (
                 <StatusColumn
                   key={column.value}
                   label={column.label}
                   issues={columnIssues}
-                  movingId={movingId}
-                  dropTarget={dropTarget === target ? target : null}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const issueId = event.dataTransfer.getData("text/plain");
-                    const issue = allIssues.find((item) => item.id === issueId);
-                    setDropTarget(null);
-                    if (issue) onMove(issue, sprint.sprintNumber, column.value);
-                  }}
+                  members={members}
+                  pendingIssueId={pendingIssueId}
+                  onDropIssue={(issueId) => onDropIssue(issueId, column.value)}
                 />
               );
             })}
@@ -243,8 +211,6 @@ export function SprintPlanner() {
   const [backlogCollapsed, setBacklogCollapsed] = useState(false);
   const [showPast, setShowPast] = useState(false);
   const [expandedPast, setExpandedPast] = useState<Set<string>>(new Set());
-  const [movingId, setMovingId] = useState<string | null>(null);
-  const [moveError, setMoveError] = useState<string | null>(null);
 
   const selectedRange =
     RANGE_OPTIONS.find((option) => option.value === range) ?? RANGE_OPTIONS[0];
@@ -256,46 +222,27 @@ export function SprintPlanner() {
   const issuesQuery = api.story.list.useQuery({ projectId });
   const sprintsQuery = api.sprint.listSprints.useQuery(rangeInput);
   const currentQuery = api.sprint.getCurrentSprint.useQuery({ projectId });
-  const utils = api.useUtils();
-  const updateStory = api.story.update.useMutation();
-
+  const membersQuery = api.member.list.useQuery({ projectId });
   const sprints = useMemo(() => sprintsQuery.data ?? [], [sprintsQuery.data]);
+  const { updateIssue, pendingIssueId } = useUpdateIssue({
+    projectId,
+    sprints,
+  });
+  const members = membersQuery.data ?? [];
   const issues = issuesQuery.data ?? [];
   const backlog = issues.filter((issue) => issue.sprintNumber === null);
   const currentSprintNumber = currentQuery.data?.sprintNumber;
 
-  const hiddenPastCount = sprints.filter(isPastSprint).length;
+  const hiddenPastCount = sprints.filter((sprint) =>
+    isPastSprint(sprint),
+  ).length;
 
-  const moveIssue = async (
-    issue: Story,
-    sprintNumber: string | null,
-    column = issue.column,
+  const moveIssue = (
+    issueId: string,
+    changes: { sprintNumber: string | null; column?: string },
   ) => {
-    if (issue.sprintNumber === sprintNumber && issue.column === column) return;
-    const targetSprint = sprints.find(
-      (sprint) => sprint.sprintNumber === sprintNumber,
-    );
-    if (targetSprint && isPastSprint(targetSprint)) {
-      toast.add({
-        type: "error",
-        title: "Cannot move issue",
-        description: "You can't move issues to a past sprint.",
-      });
-      return;
-    }
-    setMovingId(issue.id);
-    setMoveError(null);
-    try {
-      await updateStory.mutateAsync({ id: issue.id, sprintNumber, column });
-      await Promise.all([
-        utils.story.list.invalidate({ projectId }),
-        utils.sprint.listSprints.invalidate(rangeInput),
-      ]);
-    } catch {
-      setMoveError(`Could not move "${issue.name}". Please try again.`);
-    } finally {
-      setMovingId(null);
-    }
+    const issue = issues.find((item) => item.id === issueId);
+    if (issue) updateIssue(issue, changes);
   };
 
   if (
@@ -333,19 +280,14 @@ export function SprintPlanner() {
         <div>
           <Typography variant="h1">Issues</Typography>
           <Typography variant="subtitle">
-            Sprint planning is disabled for this project. All issues are shown
-            below.
+            Sprints are turned off for this project, so all issues are shown by
+            status.
           </Typography>
         </div>
-        {backlog.length === 0 ? (
-          <Typography variant="caption">No issues yet.</Typography>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {issues.map((issue) => (
-              <IssueCard key={issue.id} issue={issue} />
-            ))}
-          </div>
-        )}
+        <ViewRenderer
+          projectId={projectId}
+          configuration={SPRINTS_DISABLED_VIEW}
+        />
       </div>
     );
   }
@@ -388,15 +330,6 @@ export function SprintPlanner() {
         </div>
       </div>
 
-      {moveError && (
-        <div
-          role="alert"
-          className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border px-3 py-2 text-sm"
-        >
-          {moveError}
-        </div>
-      )}
-
       <div
         className={`grid items-start gap-6 ${
           backlogCollapsed
@@ -404,24 +337,15 @@ export function SprintPlanner() {
             : "lg:grid-cols-[18rem_minmax(0,1fr)]"
         }`}
       >
-        <aside
+        <IssueDropZone
+          role="complementary"
           aria-label="Backlog"
+          onDropIssue={(issueId) => moveIssue(issueId, { sprintNumber: null })}
           className={
             backlogCollapsed
               ? "flex justify-center"
               : "space-y-3 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto"
           }
-          onDragOver={(event) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "move";
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            const issue = issues.find(
-              (item) => item.id === event.dataTransfer.getData("text/plain"),
-            );
-            if (issue) void moveIssue(issue, null);
-          }}
         >
           {backlogCollapsed && (
             <Button
@@ -471,15 +395,18 @@ export function SprintPlanner() {
               </Card>
             ) : (
               backlog.map((issue) => (
-                <PlannerIssue
+                <IssueCard
                   key={issue.id}
                   issue={issue}
-                  moving={movingId === issue.id}
+                  members={members}
+                  draggable
+                  showSprint={false}
+                  pending={pendingIssueId === issue.id}
                 />
               ))
             )}
           </div>
-        </aside>
+        </IssueDropZone>
 
         <div className="min-w-0 space-y-6">
           {hiddenPastCount > 0 && (
@@ -543,12 +470,15 @@ export function SprintPlanner() {
                 <SprintSection
                   sprint={sprint}
                   issues={getSprintIssues(issues, sprint.sprintNumber)}
-                  allIssues={issues}
+                  members={members}
                   current={sprint.sprintNumber === currentSprintNumber}
                   past={past}
-                  movingId={movingId}
-                  onMove={(issue, sprintNumber, column) =>
-                    void moveIssue(issue, sprintNumber, column)
+                  pendingIssueId={pendingIssueId}
+                  onDropIssue={(issueId, column) =>
+                    moveIssue(issueId, {
+                      sprintNumber: sprint.sprintNumber,
+                      column,
+                    })
                   }
                 />
               </div>
@@ -556,12 +486,6 @@ export function SprintPlanner() {
           })}
         </div>
       </div>
-      {updateStory.isPending && (
-        <div className="text-muted-foreground flex items-center gap-2 text-sm">
-          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-          Saving sprint assignment...
-        </div>
-      )}
     </div>
   );
 }
