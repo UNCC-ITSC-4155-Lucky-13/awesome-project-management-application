@@ -51,9 +51,11 @@ export function IssueDetail({
 }) {
   const router = useRouter();
   const utils = api.useUtils();
+  const [deleted, setDeleted] = useState(false);
   const issue = api.story.getById.useQuery(
     { id: issueId, projectId },
-    { retry: false },
+    // Stop fetching a deleted issue so the page never flashes "not found".
+    { retry: false, enabled: !deleted },
   );
   const members = api.member.list.useQuery({ projectId }, { retry: false });
   const sprints = api.sprint.listSprints.useQuery(
@@ -71,6 +73,14 @@ export function IssueDetail({
     Boolean(wrongProject) || code === "FORBIDDEN" || code === "NOT_FOUND";
   const canShowIssue = issue.data && !unavailable;
 
+  function leaveDeletedIssue() {
+    setDeleted(true);
+    setConfirmingDelete(false);
+    router.push(projectHref(projectId));
+    void utils.story.getById.reset({ id: issueId, projectId });
+    void utils.story.list.invalidate({ projectId });
+  }
+
   async function confirmDelete() {
     if (deleteIssue.isPending) return;
     setDeleteError(undefined);
@@ -79,13 +89,8 @@ export function IssueDetail({
     } catch (error) {
       const errorCodeValue = errorCode(error);
       if (errorCodeValue === "NOT_FOUND") {
-        await Promise.all([
-          utils.story.list.invalidate({ projectId }),
-          utils.story.getById.invalidate({ id: issueId }),
-        ]);
-        setConfirmingDelete(false);
         toast.add({ type: "info", title: "This issue was already deleted" });
-        router.push(projectHref(projectId));
+        leaveDeletedIssue();
         return;
       }
       setDeleteError(
@@ -96,13 +101,8 @@ export function IssueDetail({
       return;
     }
 
-    await Promise.all([
-      utils.story.list.invalidate({ projectId }),
-      utils.story.getById.invalidate({ id: issueId }),
-    ]);
-    setConfirmingDelete(false);
     toast.add({ type: "success", title: "Issue deleted" });
-    router.push(projectHref(projectId));
+    leaveDeletedIssue();
   }
 
   return (
