@@ -1,5 +1,6 @@
 "use client";
 
+import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { Typography } from "@/app/_components/typography";
@@ -211,8 +212,8 @@ export function MemberList({
                       </SelectContent>
                     </Select>
                     <Button
-                      variant="outline"
-                      size="sm"
+                      variant="destructive"
+                      size="icon-sm"
                       disabled={busy}
                       aria-label={`Remove ${member.name}`}
                       onClick={() => {
@@ -220,7 +221,7 @@ export function MemberList({
                         setMemberToRemove(member);
                       }}
                     >
-                      Remove
+                      <Trash2Icon aria-hidden />
                     </Button>
                   </div>
                 ) : (
