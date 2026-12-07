@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import { ensurePersonalDefaultViews } from "@/server/lib/default-views";
 import type { db } from "@/server/db";
 import type { Session } from "@/server/better-auth/config";
 import {
@@ -116,6 +117,15 @@ export const inviteRouter = createTRPCRouter({
     }),
 
   listSelf: protectedProcedure.query(async ({ ctx }) => {
+    // Invitations go to GitHub usernames, so an account without GitHub simply
+    // has none.
+    const hasGithub = await ctx.db.query.account.findFirst({
+      where: and(
+        eq(account.userId, ctx.session.user.id),
+        eq(account.providerId, "github"),
+      ),
+    });
+    if (!hasGithub?.accessToken) return [];
     const githubUsername = await getGithubUsername(ctx.db, ctx.session.user);
     const now = new Date();
 
@@ -195,6 +205,11 @@ export const inviteRouter = createTRPCRouter({
               role: "member",
             })
             .onConflictDoNothing();
+          await ensurePersonalDefaultViews(
+            tx,
+            input.projectId,
+            ctx.session.user.id,
+          );
         }
         await tx.delete(projectInvites).where(eq(projectInvites.id, invite.id));
       });

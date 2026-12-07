@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Typography } from "@/app/_components/typography";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -112,9 +112,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       >
         <Card>
           <CardHeader>
-            <Typography variant="h3" as="h2">
+            <CardTitle role="heading" aria-level={2}>
               Project details
-            </Typography>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <FieldGroup>
@@ -148,9 +148,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
         </Card>
         <Card>
           <CardHeader>
-            <Typography variant="h3" as="h2">
+            <CardTitle role="heading" aria-level={2}>
               Sprint settings
-            </Typography>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <FieldGroup>
@@ -231,9 +231,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       {saved.role === "owner" && (
         <Card>
           <CardHeader>
-            <Typography variant="h3" as="h2">
+            <CardTitle role="heading" aria-level={2}>
               Delete project
-            </Typography>
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <Typography variant="caption">

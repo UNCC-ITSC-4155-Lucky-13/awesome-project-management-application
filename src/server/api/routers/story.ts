@@ -1,5 +1,14 @@
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -14,24 +23,24 @@ import {
   scheduleHorizon,
   withSprint,
 } from "@/server/lib/sprints";
+import { ISSUE_STATUS_KEYS } from "@/lib/status";
 import {
   comments,
   projectMembers,
   stories,
   storyAssignees,
+  storyRollovers,
 } from "@/server/db/schema";
 import type { db } from "@/server/db";
 
 type Database = typeof db;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-const STORY_COLUMNS = ["backlog", "todo", "in_progress", "done"] as const;
-
 function validateColumn(column: string | undefined, currentColumn?: string) {
   if (
     column !== undefined &&
     column !== currentColumn &&
-    !STORY_COLUMNS.some((allowed) => allowed === column)
+    !ISSUE_STATUS_KEYS.includes(column)
   ) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -149,6 +158,10 @@ export const storyRouter = createTRPCRouter({
               user: { columns: { id: true, name: true, image: true } },
             },
           },
+          rollovers: {
+            columns: { fromSprint: true, toSprint: true, rolledAt: true },
+            orderBy: (rollover, { asc }) => [asc(rollover.rolledAt)],
+          },
         },
       });
 
@@ -225,16 +238,26 @@ export const storyRouter = createTRPCRouter({
         rejectPastSprint(sprintNumber, assignmentSprints, ctx.now);
       }
       return await ctx.db.transaction(async (tx) => {
+        const nextSprint = rolloverAssignment(
+          sprintNumber,
+          input.column ?? story.column,
+          assignmentSprints,
+          ctx.currentSprint,
+          ctx.now,
+        );
         const finalUpdate: Partial<typeof stories.$inferInsert> = {
           ...updateData,
-          sprintNumber: rolloverAssignment(
-            sprintNumber,
-            input.column ?? story.column,
-            assignmentSprints,
-            ctx.currentSprint,
-            ctx.now,
-          ),
+          sprintNumber: nextSprint,
         };
+        // Reopening work that sits in an ended sprint moves it forward.
+        if (sprintNumber && nextSprint && nextSprint !== sprintNumber) {
+          await tx.insert(storyRollovers).values({
+            storyId: id,
+            projectId: story.projectId,
+            fromSprint: sprintNumber,
+            toSprint: nextSprint,
+          });
+        }
 
         if (updateData.column && updateData.column !== story.column) {
           finalUpdate.lastMovedAt = new Date();
@@ -259,19 +282,36 @@ export const storyRouter = createTRPCRouter({
       });
     }),
 
-  delete: protectedProcedure
+  /** Closes an issue. Closed issues stay in the project but leave boards. */
+  close: protectedProcedure
+    .input(
+      z.object({
+        id: z.string().uuid(),
+        reason: z.enum(["completed", "not_planned"]),
+      }),
+    )
+    .use(projectMiddleware)
+    .mutation(async ({ ctx, input }) => {
+      const [closed] = await ctx.db
+        .update(stories)
+        .set({ closedAt: new Date(), closeReason: input.reason })
+        .where(eq(stories.id, input.id))
+        .returning();
+      if (!closed) throw new TRPCError({ code: "NOT_FOUND" });
+      return closed;
+    }),
+
+  reopen: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .use(projectMiddleware)
     .mutation(async ({ ctx, input }) => {
-      const story = await ctx.db.query.stories.findFirst({
-        where: eq(stories.id, input.id),
-      });
-
-      if (!story) throw new TRPCError({ code: "NOT_FOUND" });
-
-      await ctx.db.delete(stories).where(eq(stories.id, input.id));
-
-      return { success: true };
+      const [reopened] = await ctx.db
+        .update(stories)
+        .set({ closedAt: null, closeReason: null })
+        .where(eq(stories.id, input.id))
+        .returning();
+      if (!reopened) throw new TRPCError({ code: "NOT_FOUND" });
+      return reopened;
     }),
 
   list: protectedProcedure
@@ -279,8 +319,12 @@ export const storyRouter = createTRPCRouter({
       z.object({
         projectId: z.string().uuid(),
         sprintNumber: z.string().optional(),
+        /** current: this sprint; upcoming: this and later sprints; none: no sprint. */
+        sprintScope: z.enum(["current", "upcoming", "none"]).optional(),
+        /** A user ID, "me" for the caller, or null for unassigned issues. */
         assigneeId: z.string().nullable().optional(),
         column: z.string().optional(),
+        includeClosed: z.boolean().optional(),
         sort: z.enum(["createdAt", "lastMovedAt", "storyPoints"]).optional(),
         sortDirection: z.enum(["asc", "desc"]).optional(),
       }),
@@ -288,6 +332,25 @@ export const storyRouter = createTRPCRouter({
     .use(projectMiddleware)
     .query(async ({ ctx, input }) => {
       let whereClause = eq(stories.projectId, input.projectId);
+      if (!input.includeClosed) {
+        whereClause = and(whereClause, isNull(stories.closedAt))!;
+      }
+      if (input.sprintScope === "none") {
+        whereClause = and(whereClause, isNull(stories.sprintNumber))!;
+      } else if (input.sprintScope) {
+        const sprintNumbers = ctx.sprints
+          .filter((sprint) =>
+            input.sprintScope === "current"
+              ? sprint.sprintNumber === ctx.currentSprint?.sprintNumber
+              : sprint.endDate > ctx.now,
+          )
+          .map((sprint) => sprint.sprintNumber);
+        if (sprintNumbers.length === 0) return [];
+        whereClause = and(
+          whereClause,
+          inArray(stories.sprintNumber, sprintNumbers),
+        )!;
+      }
 
       if (input.sprintNumber) {
         whereClause = and(
@@ -310,10 +373,12 @@ export const storyRouter = createTRPCRouter({
           notInArray(stories.id, assignedStoryIds),
         )!;
       } else if (input.assigneeId) {
+        const assigneeId =
+          input.assigneeId === "me" ? ctx.session.user.id : input.assigneeId;
         const assignedStoryIds = ctx.db
           .select({ id: storyAssignees.storyId })
           .from(storyAssignees)
-          .where(eq(storyAssignees.userId, input.assigneeId));
+          .where(eq(storyAssignees.userId, assigneeId));
 
         whereClause = and(whereClause, inArray(stories.id, assignedStoryIds))!;
       }
@@ -344,6 +409,10 @@ export const storyRouter = createTRPCRouter({
             select count(*)::int from ${comments}
             where ${comments}.${sql.identifier(comments.storyId.name)} = ${stories.id}
           )`.as("comment_count"),
+          rolloverCount: sql<number>`(
+            select count(*)::int from ${storyRollovers}
+            where ${storyRollovers}.${sql.identifier(storyRollovers.storyId.name)} = ${stories.id}
+          )`.as("rollover_count"),
         },
         orderBy,
       });

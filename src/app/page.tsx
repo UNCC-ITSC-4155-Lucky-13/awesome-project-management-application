@@ -220,7 +220,7 @@ export default function Home() {
         </Typography>
         <Typography
           variant="subtitle"
-          className="mx-auto mt-4 max-w-xl leading-7"
+          className="mx-auto mt-4 max-w-xl text-lg leading-7"
         >
           Start with a workspace that makes the work feel a little easier.
         </Typography>

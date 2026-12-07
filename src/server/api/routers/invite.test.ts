@@ -176,9 +176,10 @@ describe("inviteRouter", () => {
       callerFor("account-user", "Account User").invite.listSelf(),
     ).resolves.toHaveLength(1);
 
+    // Without a linked GitHub account there are simply no invitations.
     await expect(
       callerFor("named-user", "Named User").invite.listSelf(),
-    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    ).resolves.toEqual([]);
   });
 
   it("rejects invite checks when GitHub cannot retrieve the profile", async () => {

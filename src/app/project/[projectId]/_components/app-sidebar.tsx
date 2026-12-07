@@ -1,10 +1,45 @@
 "use client";
 
+import { useState, type ComponentType } from "react";
+import Link from "next/link";
+import { useParams, usePathname, useRouter } from "next/navigation";
+import {
+  CalendarDaysIcon,
+  ChartColumnIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PlusIcon,
+  SettingsIcon,
+  Trash2Icon,
+  UsersIcon,
+} from "lucide-react";
+
+import { IconPicker } from "@/app/_components/icon-picker";
+import { ViewIcon } from "@/app/_components/view-icon";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -14,32 +49,123 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import {
-  BarChart3Icon,
-  CalendarDaysIcon,
-  LayoutDashboardIcon,
-  PencilIcon,
-  PlusIcon,
-  SettingsIcon,
-  UserCogIcon,
-} from "lucide-react";
-import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
-import { ProjectSwitcher } from "./project-switcher";
-import { api } from "@/trpc/react";
 import { toast } from "@/components/ui/toast";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { useEffect, useState } from "react";
-import { ViewIcon } from "@/app/_components/view-icon";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { type ViewIconKey } from "@/lib/view-icons";
+import { api, type RouterOutputs } from "@/trpc/react";
 import { NavUser } from "./nav-user";
+import { ProjectSwitcher } from "./project-switcher";
+
+type View = RouterOutputs["view"]["list"][number];
+type Scope = "personal" | "workspace";
+
+function NavLink({
+  href,
+  title,
+  icon: Icon,
+  active,
+  onNavigate,
+}: {
+  href: string;
+  title: string;
+  icon: ComponentType<{ "aria-hidden"?: boolean }>;
+  active: boolean;
+  onNavigate: () => void;
+}) {
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        render={<Link href={href} />}
+        isActive={active}
+        aria-current={active ? "page" : undefined}
+        onClick={onNavigate}
+      >
+        <Icon aria-hidden />
+        <span>{title}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+function ViewLink({
+  view,
+  href,
+  active,
+  editable,
+  onNavigate,
+}: {
+  view: View;
+  href: string;
+  active: boolean;
+  editable: boolean;
+  onNavigate: () => void;
+}) {
+  const router = useRouter();
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        render={<Link href={href} />}
+        isActive={active}
+        aria-current={active ? "page" : undefined}
+        onClick={onNavigate}
+      >
+        <ViewIcon icon={view.icon} />
+        <span>{view.name}</span>
+      </SidebarMenuButton>
+      {editable && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuAction
+                showOnHover
+                aria-label={`${view.name} options`}
+              />
+            }
+          >
+            <EllipsisIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="right" align="start" className="w-40">
+            <DropdownMenuItem onClick={() => router.push(`${href}?edit=1`)}>
+              <PencilIcon />
+              Edit view
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => router.push(`${href}?delete=1`)}
+            >
+              <Trash2Icon />
+              Delete view
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
+function AddViewButton({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<SidebarGroupAction aria-label={label} onClick={onClick} />}
+      >
+        <PlusIcon />
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function AppSidebar() {
   const pathname = usePathname();
@@ -47,42 +173,53 @@ export function AppSidebar() {
   const { projectId } = useParams<{ projectId: string }>();
   const projectPath = `/project/${encodeURIComponent(projectId)}`;
   const { setOpenMobile } = useSidebar();
+  const closeMobile = () => setOpenMobile(false);
+  const utils = api.useUtils();
 
-  const utils = api.useContext();
   const { data: me } = api.user.me.useQuery();
-  const currentUserId = me?.id;
+  const { data: members = [] } = api.member.list.useQuery({ projectId });
+  const { data: views = [] } = api.view.list.useQuery({ projectId });
+  const myRole = members.find((member) => member.userId === me?.id)?.role;
+  const isManager = myRole === "owner" || myRole === "admin";
+  const workspaceViews = views.filter((view) => view.ownerUserId === null);
+  const myViews = views.filter((view) => view.ownerUserId === me?.id);
 
-  // ── Create-view dialog ─────────────────────────────────────────────────────
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newScope, setNewScope] = useState<"personal" | "workspace">(
-    "personal",
-  );
+  const [createScope, setCreateScope] = useState<Scope | null>(null);
+  const [name, setName] = useState("");
+  const [icon, setIcon] = useState<ViewIconKey>("layout-dashboard");
+  const [nameError, setNameError] = useState<string>();
 
-  const createMutation = api.view.create.useMutation({
-    onSuccess: (view) => {
-      void utils.view.list.invalidate({ projectId });
-      toast.add({ type: "success", title: "View created" });
-      setCreateOpen(false);
-      setNewName("");
+  const create = api.view.create.useMutation({
+    onSuccess: async (view) => {
+      await utils.view.list.invalidate({ projectId });
+      setCreateScope(null);
       router.push(`${projectPath}/views/${view.id}`);
     },
-    onError: (err) =>
+    onError: (error) =>
       toast.add({
         type: "error",
-        title: err.message ?? "Failed to create view",
+        title: "Could not create view",
+        description: error.message,
       }),
   });
 
-  const handleCreateView = () => {
-    if (!newName.trim()) {
-      toast.add({ type: "error", title: "View name cannot be empty" });
+  const openCreate = (scope: Scope) => {
+    setName("");
+    setIcon(scope === "personal" ? "user" : "layout-dashboard");
+    setNameError(undefined);
+    setCreateScope(scope);
+  };
+
+  const submitCreate = () => {
+    if (!createScope) return;
+    if (!name.trim()) {
+      setNameError("Enter a view name.");
       return;
     }
-    createMutation.mutate({
+    create.mutate({
       projectId,
-      name: newName.trim(),
-      icon: "layout-dashboard",
+      name: name.trim(),
+      icon,
       configuration: {
         columns: ["backlog", "todo", "in_progress", "done"],
         groupBy: "status",
@@ -90,76 +227,12 @@ export function AppSidebar() {
         filters: {},
         sort: null,
       },
-      scope: newScope,
+      scope: createScope,
     });
   };
 
-  // ── Membership & views queries ────────────────────────────────────────────
-  const { data: membership, error: membershipError } = api.member.list.useQuery(
-    { projectId },
-  );
-  const myMembership = membership?.find((m) => m.userId === currentUserId);
-  const isManager =
-    myMembership?.role === "owner" || myMembership?.role === "admin";
-
-  const { data: allViews = [], error: viewsError } = api.view.list.useQuery({
-    projectId,
-  });
-  const workspaceViews = allViews.filter((v) => v.ownerUserId === null);
-  const myViews = allViews.filter((v) => v.ownerUserId === currentUserId);
-
-  // ── Active-link helper ────────────────────────────────────────────────────
   const isActive = (href: string) =>
-    href === projectPath
-      ? pathname === href
-      : pathname === href || pathname.startsWith(`${href}/`);
-
-  // ── Static nav items ──────────────────────────────────────────────────────
-  const workspaceStaticItems = [
-    { title: "Board", href: projectPath, icon: LayoutDashboardIcon },
-    {
-      title: "Sprints",
-      href: `${projectPath}/sprints`,
-      icon: CalendarDaysIcon,
-    },
-  ];
-
-  const manageItems = [
-    {
-      title: "Project settings",
-      href: `${projectPath}/settings/project`,
-      icon: SettingsIcon,
-    },
-    {
-      title: "Manage members",
-      href: `${projectPath}/settings/members`,
-      icon: UserCogIcon,
-    },
-    { title: "Metrics", href: `${projectPath}/metrics`, icon: BarChart3Icon },
-  ];
-  const defaultBoard =
-    workspaceViews.find((view) => view.name === "Board") ??
-    workspaceViews.find((view) => {
-      const row =
-        view.configuration.grouping?.row !== undefined
-          ? view.configuration.grouping.row
-          : view.configuration.rowSplit !== undefined
-            ? view.configuration.rowSplit
-            : view.configuration.rowGroup;
-      return row !== "assignee";
-    }) ??
-    workspaceViews[0];
-
-  useEffect(() => {
-    if (membershipError)
-      toast.add({ type: "error", title: membershipError.message });
-    if (viewsError) toast.add({ type: "error", title: viewsError.message });
-  }, [membershipError, viewsError]);
-
-  const openCreateView = (scope: "personal" | "workspace") => {
-    setNewScope(scope);
-    setCreateOpen(true);
-  };
+    pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <>
@@ -170,122 +243,62 @@ export function AppSidebar() {
 
         <SidebarContent>
           <nav aria-label="Main navigation">
-            {/* ── Workspace ────────────────────────────────────────────── */}
             <SidebarGroup>
-              <SidebarGroupLabel>Workspace</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {workspaceStaticItems.map((item) => (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        render={<Link href={item.href} />}
-                        isActive={
-                          isActive(item.href) ||
-                          (item.title === "Board" &&
-                            pathname ===
-                              `${projectPath}/views/${defaultBoard?.id}`)
-                        }
-                        aria-current={
-                          isActive(item.href) ||
-                          (item.title === "Board" &&
-                            pathname ===
-                              `${projectPath}/views/${defaultBoard?.id}`)
-                            ? "page"
-                            : undefined
-                        }
-                        onClick={() => setOpenMobile(false)}
-                      >
-                        <item.icon aria-hidden="true" />
-                        <span>{item.title}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-
-            {/* ── Workspace Views ───────────────────────────────────────── */}
-            <SidebarGroup>
-              <SidebarGroupLabel>Workspace Views</SidebarGroupLabel>
+              <SidebarGroupLabel>Workspace views</SidebarGroupLabel>
+              {isManager && (
+                <AddViewButton
+                  label="New workspace view"
+                  onClick={() => openCreate("workspace")}
+                />
+              )}
               <SidebarGroupContent>
                 <SidebarMenu>
                   {workspaceViews.map((view) => {
                     const href = `${projectPath}/views/${view.id}`;
                     return (
-                      <SidebarMenuItem key={view.id}>
-                        <SidebarMenuButton
-                          render={<Link href={href} />}
-                          isActive={isActive(href)}
-                          aria-current={isActive(href) ? "page" : undefined}
-                          onClick={() => setOpenMobile(false)}
-                        >
-                          <ViewIcon icon={view.icon} />
-                          <span>{view.name}</span>
-                        </SidebarMenuButton>
-                        {/* Only managers can edit workspace views */}
-                        {isManager && (
-                          <SidebarMenuAction
-                            aria-label={`Edit ${view.name}`}
-                            onClick={() => router.push(`${href}?edit=1`)}
-                          >
-                            <PencilIcon className="h-3 w-3" />
-                          </SidebarMenuAction>
-                        )}
-                      </SidebarMenuItem>
+                      <ViewLink
+                        key={view.id}
+                        view={view}
+                        href={href}
+                        active={isActive(href)}
+                        editable={isManager}
+                        onNavigate={closeMobile}
+                      />
                     );
                   })}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
 
-            {/* ── My Views ──────────────────────────────────────────────── */}
             <SidebarGroup>
-              <SidebarGroupLabel>My Views</SidebarGroupLabel>
+              <SidebarGroupLabel>My views</SidebarGroupLabel>
+              <AddViewButton
+                label="New personal view"
+                onClick={() => openCreate("personal")}
+              />
               <SidebarGroupContent>
                 <SidebarMenu>
                   {myViews.map((view) => {
                     const href = `${projectPath}/views/${view.id}`;
                     return (
-                      <SidebarMenuItem key={view.id}>
-                        <SidebarMenuButton
-                          render={<Link href={href} />}
-                          isActive={isActive(href)}
-                          aria-current={isActive(href) ? "page" : undefined}
-                          onClick={() => setOpenMobile(false)}
-                        >
-                          <ViewIcon icon={view.icon} />
-                          <span>{view.name}</span>
-                        </SidebarMenuButton>
-                        {/* Owners can always edit their own views */}
-                        <SidebarMenuAction
-                          aria-label={`Edit ${view.name}`}
-                          onClick={() => router.push(`${href}?edit=1`)}
-                        >
-                          <PencilIcon className="h-3 w-3" />
-                        </SidebarMenuAction>
-                      </SidebarMenuItem>
+                      <ViewLink
+                        key={view.id}
+                        view={view}
+                        href={href}
+                        active={isActive(href)}
+                        editable
+                        onNavigate={closeMobile}
+                      />
                     );
                   })}
-
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      type="button"
-                      onClick={() => openCreateView("personal")}
-                      className="text-muted-foreground"
-                    >
-                      <PlusIcon aria-hidden="true" />
-                      <span>Add personal view</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                  {isManager && (
+                  {myViews.length === 0 && (
                     <SidebarMenuItem>
                       <SidebarMenuButton
-                        type="button"
-                        onClick={() => openCreateView("workspace")}
                         className="text-muted-foreground"
+                        onClick={() => openCreate("personal")}
                       >
-                        <PlusIcon aria-hidden="true" />
-                        <span>Add workspace view</span>
+                        <PlusIcon aria-hidden />
+                        <span>New personal view</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )}
@@ -293,82 +306,113 @@ export function AppSidebar() {
               </SidebarGroupContent>
             </SidebarGroup>
 
-            {/* ── Manage Project ────────────────────────────────────────── */}
             <SidebarGroup>
-              <SidebarGroupLabel>Manage Project</SidebarGroupLabel>
+              <SidebarGroupLabel>Planning</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  {manageItems.map((item) => (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        render={<Link href={item.href} />}
-                        isActive={isActive(item.href)}
-                        aria-current={isActive(item.href) ? "page" : undefined}
-                        onClick={() => setOpenMobile(false)}
-                      >
-                        <item.icon aria-hidden="true" />
-                        <span>{item.title}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
+                  <NavLink
+                    href={`${projectPath}/sprints`}
+                    title="Sprints"
+                    icon={CalendarDaysIcon}
+                    active={isActive(`${projectPath}/sprints`)}
+                    onNavigate={closeMobile}
+                  />
+                  <NavLink
+                    href={`${projectPath}/metrics`}
+                    title="Metrics"
+                    icon={ChartColumnIcon}
+                    active={isActive(`${projectPath}/metrics`)}
+                    onNavigate={closeMobile}
+                  />
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+
+            <SidebarGroup>
+              <SidebarGroupLabel>Project</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <NavLink
+                    href={`${projectPath}/settings/members`}
+                    title="Members"
+                    icon={UsersIcon}
+                    active={isActive(`${projectPath}/settings/members`)}
+                    onNavigate={closeMobile}
+                  />
+                  <NavLink
+                    href={`${projectPath}/settings/project`}
+                    title="Settings"
+                    icon={SettingsIcon}
+                    active={isActive(`${projectPath}/settings/project`)}
+                    onNavigate={closeMobile}
+                  />
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
           </nav>
         </SidebarContent>
 
-        <SidebarFooter className="min-h-16">
+        <SidebarFooter>
           <NavUser />
         </SidebarFooter>
       </Sidebar>
 
-      {/* ── Create View Dialog ──────────────────────────────────────────── */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createScope !== null}
+        onOpenChange={(open) => {
+          if (!open) setCreateScope(null);
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Create New View</DialogTitle>
+            <DialogTitle>
+              {createScope === "workspace"
+                ? "New workspace view"
+                : "New personal view"}
+            </DialogTitle>
+            <DialogDescription>
+              {createScope === "workspace"
+                ? "Everyone in the project will see this view."
+                : "Only you will see this view."}
+            </DialogDescription>
           </DialogHeader>
-          <div className="mt-4 space-y-4">
-            <Input
-              placeholder="View name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreateView();
-              }}
-              autoFocus
-            />
-            {isManager && (
-              <label className="grid gap-2 text-sm font-medium">
-                Location
-                <select
-                  className="bg-background h-9 rounded-md border px-2"
-                  value={newScope}
-                  onChange={(event) =>
-                    setNewScope(
-                      event.target.value === "workspace"
-                        ? "workspace"
-                        : "personal",
-                    )
-                  }
-                >
-                  <option value="personal">My Views</option>
-                  <option value="workspace">Workspace Views</option>
-                </select>
-              </label>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreateView}
-              disabled={createMutation.isPending}
-            >
-              Create
-            </Button>
-          </DialogFooter>
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitCreate();
+            }}
+          >
+            <Field data-invalid={nameError ? true : undefined}>
+              <FieldLabel htmlFor="new-view-name">Name</FieldLabel>
+              <div className="flex gap-2">
+                <IconPicker value={icon} onChange={setIcon} />
+                <Input
+                  id="new-view-name"
+                  autoFocus
+                  value={name}
+                  aria-invalid={nameError ? true : undefined}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setNameError(undefined);
+                  }}
+                />
+              </div>
+              <FieldError>{nameError}</FieldError>
+            </Field>
+            <DialogFooter className="mt-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateScope(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                Create view
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </>

@@ -8,6 +8,7 @@ import { memberRouter } from "@/server/api/routers/member";
 import { commentRouter } from "@/server/api/routers/comment";
 import { sprintRouter } from "@/server/api/routers/sprint";
 import { viewRouter } from "@/server/api/routers/view";
+import { metricsRouter } from "@/server/api/routers/metrics";
 
 /**
  * This is the primary router for your server.
@@ -24,6 +25,7 @@ export const appRouter = createTRPCRouter({
   comment: commentRouter,
   sprint: sprintRouter,
   view: viewRouter,
+  metrics: metricsRouter,
 });
 
 // export type definition of API

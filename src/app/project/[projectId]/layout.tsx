@@ -1,5 +1,10 @@
-import { Typography } from "@/app/_components/typography";
 import { NotificationMenu } from "@/app/_components/notification-menu";
+import {
+  PageActionsSlot,
+  PageHeaderProvider,
+  PageTitleSlot,
+} from "@/app/_components/page-header";
+import { Separator } from "@/components/ui/separator";
 import {
   SidebarInset,
   SidebarProvider,
@@ -17,15 +22,20 @@ export default function ProjectLayout({
     <TooltipProvider>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset>
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
-            <SidebarTrigger />
-            <Typography variant="caption">BetterJira</Typography>
-            <div className="ml-auto">
+        <SidebarInset className="min-w-0">
+          <PageHeaderProvider>
+            <header className="bg-background sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b px-4">
+              <SidebarTrigger className="-ml-1" />
+              <Separator
+                orientation="vertical"
+                className="mr-1 h-4 data-vertical:self-center"
+              />
+              <PageTitleSlot />
+              <PageActionsSlot />
               <NotificationMenu />
-            </div>
-          </header>
-          <main className="flex-1 p-6 md:p-8">{children}</main>
+            </header>
+            <div className="min-w-0 flex-1 p-4 md:p-6">{children}</div>
+          </PageHeaderProvider>
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

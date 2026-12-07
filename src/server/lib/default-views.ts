@@ -37,6 +37,42 @@ export const DEFAULT_PERSON_VIEW: {
   },
 };
 
+/** Every member starts with this personal view. */
+export const MY_ISSUES_VIEW: {
+  name: string;
+  icon: string;
+  configuration: ViewConfiguration;
+} = {
+  name: "My issues",
+  icon: "user-check",
+  configuration: {
+    columns: ["backlog", "todo", "in_progress", "done"],
+    groupBy: "status",
+    rowGroup: null,
+    filters: { assigneeId: "me" },
+    sort: null,
+  },
+};
+
+/** Gives a member the "My issues" view unless they already have a personal view. */
+export async function ensurePersonalDefaultViews(
+  database: Database,
+  projectId: string,
+  userId: string,
+): Promise<void> {
+  const existing = await database.query.views.findFirst({
+    where: and(eq(views.projectId, projectId), eq(views.ownerUserId, userId)),
+  });
+  if (existing) return;
+  await database.insert(views).values({
+    projectId,
+    ownerUserId: userId,
+    name: MY_ISSUES_VIEW.name,
+    icon: MY_ISSUES_VIEW.icon,
+    configuration: MY_ISSUES_VIEW.configuration,
+  });
+}
+
 export async function ensureDefaultViews(
   database: Database,
   projectId: string,

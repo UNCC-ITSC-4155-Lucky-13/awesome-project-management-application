@@ -1,35 +1,35 @@
 "use client";
 
-import {
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "lucide-react";
+import { keepPreviousData } from "@tanstack/react-query";
+import { CalendarDaysIcon, CalendarSearchIcon } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { BoardColumn } from "@/app/_components/board-column";
 import { IssueCard } from "@/app/_components/issue-card";
-import { IssueDropZone } from "@/app/_components/issue-drop-zone";
+import { PageActions, PageHeader } from "@/app/_components/page-header";
+import { QuickAddIssue } from "@/app/_components/quick-add-issue";
+import { StatusIcon } from "@/app/_components/status-icon";
 import { Typography } from "@/app/_components/typography";
 import { useUpdateIssue } from "@/app/_components/use-update-issue";
 import { ViewRenderer } from "@/app/_components/view-renderer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Calendar } from "@/components/ui/calendar";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ISSUE_STATUSES } from "@/lib/status";
 import {
   formatSprintLabel,
   getInclusiveSprintEndDate,
   getSprintCalendarDate,
   isPastSprint,
 } from "@/lib/sprint";
+import { cn } from "@/lib/utils";
 import { api, type RouterOutputs } from "@/trpc/react";
 import type { ViewConfiguration } from "@/server/db/schema";
 
@@ -37,28 +37,14 @@ type Story = RouterOutputs["story"]["list"][number];
 type Sprint = RouterOutputs["sprint"]["listSprints"][number];
 type Member = RouterOutputs["member"]["list"][number];
 
-const RANGE_OPTIONS = [
-  { value: "3-6", label: "3 past / 6 future", pastCount: 3, futureCount: 6 },
-  { value: "6-12", label: "6 past / 12 future", pastCount: 6, futureCount: 12 },
-  {
-    value: "12-24",
-    label: "12 past / 24 future",
-    pastCount: 12,
-    futureCount: 24,
-  },
-] as const;
+/** How many sprints to add each time the list reaches an end. */
+const PAGE = 6;
+const MAX_WINDOW = 500;
 
-// The default Board view's layout: one column per status, scrolling sideways.
+// With sprints off, show every issue on a status board instead.
 const SPRINTS_DISABLED_VIEW: ViewConfiguration = {
   grouping: { column: "status", row: null },
 };
-
-const STATUS_COLUMNS = [
-  { value: "backlog", label: "Backlog" },
-  { value: "todo", label: "To do" },
-  { value: "in_progress", label: "In progress" },
-  { value: "done", label: "Done" },
-] as const;
 
 // Takes calendar dates from getSprintCalendarDate/getInclusiveSprintEndDate.
 const formatDate = (date: Date) =>
@@ -69,158 +55,135 @@ const formatDate = (date: Date) =>
     timeZone: "UTC",
   }).format(date);
 
-function getSprintIssues(issues: Story[], sprintNumber: string) {
-  return issues.filter((issue) => issue.sprintNumber === sprintNumber);
+const sprintElementId = (sprintNumber: string) => `sprint-${sprintNumber}`;
+
+function scrollToSprint(sprintNumber: string, behavior: ScrollBehavior) {
+  document
+    .getElementById(sprintElementId(sprintNumber))
+    ?.scrollIntoView({ block: "start", behavior });
 }
 
-function getPoints(issues: Story[]) {
-  return issues.reduce((total, issue) => total + (issue.storyPoints ?? 0), 0);
-}
-
-function StatusColumn({
-  label,
-  issues,
-  members,
-  pendingIssueId,
-  onDropIssue,
-}: {
-  label: string;
-  issues: Story[];
-  members: Member[];
-  pendingIssueId: string | undefined;
-  onDropIssue: (issueId: string) => void;
-}) {
-  return (
-    <IssueDropZone
-      onDropIssue={onDropIssue}
-      className="min-h-32 rounded-xl border border-dashed p-3 pb-5"
-    >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <Typography variant="h6" as="h4">
-          {label}
-        </Typography>
-        <Badge variant="secondary">{issues.length}</Badge>
-      </div>
-      <div className="space-y-3">
-        {issues.length > 0 ? (
-          issues.map((issue) => (
-            <IssueCard
-              key={issue.id}
-              issue={issue}
-              members={members}
-              draggable
-              showSprint={false}
-              pending={pendingIssueId === issue.id}
-            />
-          ))
-        ) : (
-          <Typography variant="caption">Drop issues here</Typography>
-        )}
-      </div>
-    </IssueDropZone>
-  );
+/** Calls `onVisible` whenever the returned element scrolls into view. */
+function useSentinel(onVisible: () => void, enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const callback = useRef(onVisible);
+  callback.current = onVisible;
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || !enabled) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) callback.current();
+      },
+      { rootMargin: "400px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [enabled]);
+  return ref;
 }
 
 function SprintSection({
+  projectId,
   sprint,
   issues,
   members,
   current,
-  past,
   pendingIssueId,
   onDropIssue,
 }: {
+  projectId: string;
   sprint: Sprint;
   issues: Story[];
   members: Member[];
   current: boolean;
-  past: boolean;
   pendingIssueId: string | undefined;
   onDropIssue: (issueId: string, column: string) => void;
 }) {
+  const past = isPastSprint(sprint);
   const label = formatSprintLabel(sprint.sprintNumber) ?? sprint.sprintNumber;
+  const points = issues.reduce(
+    (total, issue) => total + (issue.storyPoints ?? 0),
+    0,
+  );
 
   return (
     <section
-      aria-labelledby={`sprint-${sprint.sprintNumber}`}
-      className={past ? "scroll-mt-6 opacity-75" : "scroll-mt-6"}
+      id={sprintElementId(sprint.sprintNumber)}
+      aria-labelledby={`${sprintElementId(sprint.sprintNumber)}-title`}
+      className={cn("w-max scroll-mt-16 space-y-3", past && "opacity-70")}
     >
-      {current && (
-        <div className="text-primary mb-4 flex items-center gap-3">
-          <div className="bg-primary/40 h-px flex-1" />
-          <Typography variant="caption" as="span" className="font-semibold">
-            Current sprint
-          </Typography>
-          <div className="bg-primary/40 h-px flex-1" />
-        </div>
-      )}
-      <Card>
-        <CardHeader className="border-b">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <Typography
-                variant="h3"
-                as="h2"
-                id={`sprint-${sprint.sprintNumber}`}
-              >
-                {label}
-              </Typography>
-              <Typography variant="caption">
-                {formatDate(getSprintCalendarDate(sprint.startDate))} -{" "}
-                {formatDate(getInclusiveSprintEndDate(sprint.endDate))}
-              </Typography>
-            </div>
-            <div className="flex gap-2">
-              <Badge variant="outline">{issues.length} issues</Badge>
-              <Badge variant="secondary">{getPoints(issues)} points</Badge>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent
-          role="region"
-          aria-label="Sprint status categories"
-          tabIndex={0}
-          className="relative w-full min-w-0 overflow-x-auto pt-4 pb-4"
+      <header className="sticky left-0 flex w-fit flex-wrap items-baseline gap-x-3 gap-y-1">
+        <Typography
+          variant="h2"
+          id={`${sprintElementId(sprint.sprintNumber)}-title`}
         >
-          <div className="grid w-full grid-cols-[repeat(4,minmax(16rem,1fr))] gap-4">
-            {STATUS_COLUMNS.map((column) => {
-              const columnIssues = issues.filter(
-                (issue) => issue.column === column.value,
-              );
-              return (
-                <StatusColumn
-                  key={column.value}
-                  label={column.label}
-                  issues={columnIssues}
+          {label}
+        </Typography>
+        <Typography variant="caption" as="span">
+          {formatDate(getSprintCalendarDate(sprint.startDate))} –{" "}
+          {formatDate(getInclusiveSprintEndDate(sprint.endDate))}
+        </Typography>
+        {current && <Badge>Current</Badge>}
+        {past && <Badge variant="secondary">Ended</Badge>}
+        <Typography variant="caption" as="span" className="tabular-nums">
+          {issues.length} {issues.length === 1 ? "issue" : "issues"} · {points}{" "}
+          pts
+        </Typography>
+      </header>
+      <div className="flex gap-3">
+        {ISSUE_STATUSES.map((status) => {
+          const columnIssues = issues.filter(
+            (issue) => issue.column === status.key,
+          );
+          return (
+            <BoardColumn
+              key={status.key}
+              title={status.label}
+              icon={<StatusIcon status={status.key} />}
+              count={columnIssues.length}
+              onDropIssue={(issueId) => onDropIssue(issueId, status.key)}
+              footer={
+                past ? undefined : (
+                  <QuickAddIssue
+                    projectId={projectId}
+                    column={status.key}
+                    sprintNumber={sprint.sprintNumber}
+                  />
+                )
+              }
+            >
+              {columnIssues.map((issue) => (
+                <IssueCard
+                  key={issue.id}
+                  issue={issue}
                   members={members}
-                  pendingIssueId={pendingIssueId}
-                  onDropIssue={(issueId) => onDropIssue(issueId, column.value)}
+                  draggable
+                  showStatus={false}
+                  showSprint={false}
+                  pending={pendingIssueId === issue.id}
                 />
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
+              ))}
+            </BoardColumn>
+          );
+        })}
+      </div>
     </section>
   );
 }
 
 export function SprintPlanner() {
   const { projectId } = useParams<{ projectId: string }>();
-  const [range, setRange] = useState("3-6");
-  const [backlogCollapsed, setBacklogCollapsed] = useState(false);
-  const [showPast, setShowPast] = useState(false);
-  const [expandedPast, setExpandedPast] = useState<Set<string>>(new Set());
+  const [range, setRange] = useState({ pastCount: 3, futureCount: PAGE });
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [target, setTarget] = useState<Date | null>(null);
+  const [ready, setReady] = useState(false);
 
-  const selectedRange =
-    RANGE_OPTIONS.find((option) => option.value === range) ?? RANGE_OPTIONS[0];
-  const rangeInput = {
-    projectId,
-    pastCount: selectedRange.pastCount,
-    futureCount: selectedRange.futureCount,
-  };
   const issuesQuery = api.story.list.useQuery({ projectId });
-  const sprintsQuery = api.sprint.listSprints.useQuery(rangeInput);
+  const sprintsQuery = api.sprint.listSprints.useQuery(
+    { projectId, ...range },
+    { placeholderData: keepPreviousData },
+  );
   const currentQuery = api.sprint.getCurrentSprint.useQuery({ projectId });
   const membersQuery = api.member.list.useQuery({ projectId });
   const sprints = useMemo(() => sprintsQuery.data ?? [], [sprintsQuery.data]);
@@ -232,10 +195,82 @@ export function SprintPlanner() {
   const issues = issuesQuery.data ?? [];
   const backlog = issues.filter((issue) => issue.sprintNumber === null);
   const currentSprintNumber = currentQuery.data?.sprintNumber;
+  const hasMorePast =
+    range.pastCount < MAX_WINDOW &&
+    sprints.length > 0 &&
+    // The schedule has no sprints before the first one returned.
+    sprints.filter((sprint) => isPastSprint(sprint)).length >= range.pastCount;
 
-  const hiddenPastCount = sprints.filter((sprint) =>
-    isPastSprint(sprint),
-  ).length;
+  // Start at the current sprint.
+  useEffect(() => {
+    if (ready || sprintsQuery.isLoading || !sprints.length) return;
+    const start =
+      currentSprintNumber ??
+      sprints.find((sprint) => !isPastSprint(sprint))?.sprintNumber;
+    if (start) scrollToSprint(start, "instant");
+    // Let the page settle before the edges start loading more.
+    const timer = setTimeout(() => setReady(true), 300);
+    return () => clearTimeout(timer);
+  }, [ready, sprintsQuery.isLoading, sprints, currentSprintNumber]);
+
+  // Jump to a chosen date once its sprint has loaded.
+  useEffect(() => {
+    if (!target || !sprints.length || sprintsQuery.isFetching) return;
+    const first = sprints[0]!;
+    const last = sprints[sprints.length - 1]!;
+    const match = sprints.find(
+      (sprint) => sprint.startDate <= target && target < sprint.endDate,
+    );
+    if (match) {
+      scrollToSprint(match.sprintNumber, "instant");
+      setTarget(null);
+      return;
+    }
+    const length = Math.max(
+      1,
+      first.endDate.getTime() - first.startDate.getTime(),
+    );
+    if (target < first.startDate && hasMorePast) {
+      const extra =
+        Math.ceil((first.startDate.getTime() - target.getTime()) / length) + 1;
+      setRange((current) => ({
+        ...current,
+        pastCount: Math.min(MAX_WINDOW, current.pastCount + extra),
+      }));
+    } else if (target >= last.endDate && range.futureCount < MAX_WINDOW) {
+      const extra =
+        Math.ceil((target.getTime() - last.endDate.getTime()) / length) + 1;
+      setRange((current) => ({
+        ...current,
+        futureCount: Math.min(MAX_WINDOW, current.futureCount + extra),
+      }));
+    } else {
+      // Outside the schedule: go to the nearest end.
+      scrollToSprint(
+        (target < first.startDate ? first : last).sprintNumber,
+        "instant",
+      );
+      setTarget(null);
+    }
+  }, [target, sprints, sprintsQuery.isFetching, hasMorePast, range]);
+
+  const loadMore = (direction: "past" | "future") => {
+    if (!ready || sprintsQuery.isFetching) return;
+    if (direction === "past" && !hasMorePast) return;
+    setRange((current) =>
+      direction === "past"
+        ? {
+            ...current,
+            pastCount: Math.min(MAX_WINDOW, current.pastCount + PAGE),
+          }
+        : {
+            ...current,
+            futureCount: Math.min(MAX_WINDOW, current.futureCount + PAGE),
+          },
+    );
+  };
+  const topSentinel = useSentinel(() => loadMore("past"), ready);
+  const bottomSentinel = useSentinel(() => loadMore("future"), ready);
 
   const moveIssue = (
     issueId: string,
@@ -251,11 +286,12 @@ export function SprintPlanner() {
     currentQuery.isLoading
   ) {
     return (
-      <div className="space-y-6" aria-busy="true">
-        <Skeleton className="h-12 w-72" />
-        <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
-          <Skeleton className="h-96" />
-          <Skeleton className="h-96" />
+      <div className="flex gap-6" aria-busy="true">
+        <PageHeader title="Sprints" icon={<CalendarDaysIcon />} />
+        <Skeleton className="h-96 w-72 shrink-0 rounded-xl" />
+        <div className="flex-1 space-y-3">
+          <Skeleton className="h-7 w-64" />
+          <Skeleton className="h-64 w-full rounded-xl" />
         </div>
       </div>
     );
@@ -263,229 +299,119 @@ export function SprintPlanner() {
 
   if (issuesQuery.isError || sprintsQuery.isError || currentQuery.isError) {
     return (
-      <Card role="alert">
-        <CardContent className="pt-6">
-          <Typography variant="h4">Unable to load sprint planning</Typography>
-          <Typography variant="caption">
-            Refresh the page and try again.
-          </Typography>
-        </CardContent>
-      </Card>
+      <div role="alert" className="py-12 text-center">
+        <PageHeader title="Sprints" icon={<CalendarDaysIcon />} />
+        <Typography variant="h2">Unable to load sprints</Typography>
+        <Typography variant="caption">
+          Refresh the page and try again.
+        </Typography>
+      </div>
     );
   }
 
   if (sprints.length === 0) {
     return (
-      <div className="space-y-6">
-        <div>
-          <Typography variant="h1">Issues</Typography>
-          <Typography variant="subtitle">
-            Sprints are turned off for this project, so all issues are shown by
-            status.
-          </Typography>
-        </div>
+      <>
+        <PageHeader title="Issues" icon={<CalendarDaysIcon />} />
         <ViewRenderer
           projectId={projectId}
           configuration={SPRINTS_DISABLED_VIEW}
         />
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <Typography variant="h1">Sprint planning</Typography>
-          <Typography variant="subtitle">
-            Organize work across the backlog and scheduled sprints.
-          </Typography>
-        </div>
-        <div className="flex items-center gap-2">
-          <Typography variant="caption" as="span">
-            <label htmlFor="sprint-range">Range</label>
-          </Typography>
-          <Select
-            value={range}
-            onValueChange={(value) => {
-              if (value) setRange(value);
-            }}
-          >
-            <SelectTrigger id="sprint-range" size="sm">
-              <SelectValue>
-                {(value) =>
-                  RANGE_OPTIONS.find((option) => option.value === value)
-                    ?.label ?? "Select sprint range"
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {RANGE_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      <div
-        className={`grid items-start gap-6 ${
-          backlogCollapsed
-            ? "lg:grid-cols-[3rem_minmax(0,1fr)]"
-            : "lg:grid-cols-[18rem_minmax(0,1fr)]"
-        }`}
-      >
-        <IssueDropZone
-          role="complementary"
-          aria-label="Backlog"
-          onDropIssue={(issueId) => moveIssue(issueId, { sprintNumber: null })}
-          className={
-            backlogCollapsed
-              ? "flex justify-center"
-              : "space-y-3 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto"
-          }
+    <>
+      <PageHeader title="Sprints" icon={<CalendarDaysIcon />} />
+      <PageActions>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            if (currentSprintNumber)
+              scrollToSprint(currentSprintNumber, "smooth");
+          }}
+          disabled={!currentSprintNumber}
         >
-          {backlogCollapsed && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Expand backlog"
-              aria-controls="sprint-backlog-content"
-              aria-expanded={false}
-              onClick={() => setBacklogCollapsed(false)}
-            >
-              <ChevronRightIcon />
-            </Button>
-          )}
-          <div
-            id="sprint-backlog-content"
-            hidden={backlogCollapsed}
-            className="space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <Typography variant="h3" as="h2">
-                Backlog
-              </Typography>
-              <div className="flex items-center gap-2">
-                <Badge variant="secondary">{backlog.length}</Badge>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Collapse backlog"
-                  aria-controls="sprint-backlog-content"
-                  aria-expanded
-                  onClick={() => setBacklogCollapsed(true)}
-                >
-                  <ChevronLeftIcon />
-                </Button>
-              </div>
-            </div>
-            <Typography variant="caption">
-              Issues without a sprint, including assigned issues.
-            </Typography>
-            {backlog.length === 0 ? (
-              <Card>
-                <CardContent className="pt-6">
-                  <Typography variant="caption">No backlog issues.</Typography>
-                </CardContent>
-              </Card>
-            ) : (
-              backlog.map((issue) => (
-                <IssueCard
-                  key={issue.id}
-                  issue={issue}
-                  members={members}
-                  draggable
-                  showSprint={false}
-                  pending={pendingIssueId === issue.id}
-                />
-              ))
-            )}
-          </div>
-        </IssueDropZone>
+          Today
+        </Button>
+        <Popover open={jumpOpen} onOpenChange={setJumpOpen}>
+          <PopoverTrigger render={<Button variant="outline" size="sm" />}>
+            <CalendarSearchIcon aria-hidden />
+            Jump to date
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-auto p-0">
+            <Calendar
+              mode="single"
+              defaultMonth={new Date()}
+              onSelect={(date) => {
+                if (!date) return;
+                setJumpOpen(false);
+                setTarget(date);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+      </PageActions>
 
-        <div className="min-w-0 space-y-6">
-          {hiddenPastCount > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowPast((value) => !value)}
-              aria-expanded={showPast}
-            >
-              {showPast ? <ChevronDownIcon /> : <ChevronRightIcon />}
-              {showPast ? "Hide past sprints" : "Show past sprints"}
-              <Badge variant="secondary">{hiddenPastCount}</Badge>
-            </Button>
-          )}
-          {sprints.map((sprint) => {
-            const past = isPastSprint(sprint);
-            const expanded = expandedPast.has(sprint.sprintNumber);
-            if (past && !showPast && !expanded) {
-              return (
-                <Button
-                  key={sprint.sprintNumber}
-                  type="button"
-                  variant="ghost"
-                  className="mb-2"
-                  onClick={() =>
-                    setExpandedPast((previous) => {
-                      const next = new Set(previous);
-                      next.add(sprint.sprintNumber);
-                      return next;
-                    })
-                  }
-                  aria-expanded={false}
-                >
-                  <ChevronRightIcon />
-                  {formatSprintLabel(sprint.sprintNumber) ??
-                    sprint.sprintNumber}
-                </Button>
-              );
+      <div className="flex flex-col items-start gap-6 lg:flex-row">
+        <div className="shrink-0 rounded-xl lg:sticky lg:top-16 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto">
+          <BoardColumn
+            title="Backlog"
+            icon={<StatusIcon status="backlog" />}
+            count={backlog.length}
+            onDropIssue={(issueId) =>
+              moveIssue(issueId, { sprintNumber: null })
             }
-            return (
-              <div key={sprint.sprintNumber}>
-                {past && !showPast && expanded && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="mb-2"
-                    onClick={() =>
-                      setExpandedPast((previous) => {
-                        const next = new Set(previous);
-                        next.delete(sprint.sprintNumber);
-                        return next;
-                      })
-                    }
-                    aria-expanded
-                  >
-                    <ChevronDownIcon />
-                    {formatSprintLabel(sprint.sprintNumber) ??
-                      sprint.sprintNumber}
-                  </Button>
+            footer={<QuickAddIssue projectId={projectId} />}
+          >
+            {backlog.map((issue) => (
+              <IssueCard
+                key={issue.id}
+                issue={issue}
+                members={members}
+                draggable
+                showSprint={false}
+                pending={pendingIssueId === issue.id}
+              />
+            ))}
+          </BoardColumn>
+        </div>
+
+        <div className="-mr-4 w-full min-w-0 flex-1 overflow-x-auto pr-4 pb-6 md:-mr-6 md:pr-6">
+          <div ref={topSentinel} aria-hidden className="h-px" />
+          {sprintsQuery.isFetching && range.pastCount > 3 && (
+            <Skeleton className="mb-6 h-7 w-64" />
+          )}
+          <div className="space-y-10">
+            {sprints.map((sprint) => (
+              <SprintSection
+                key={sprint.sprintNumber}
+                projectId={projectId}
+                sprint={sprint}
+                issues={issues.filter(
+                  (issue) => issue.sprintNumber === sprint.sprintNumber,
                 )}
-                <SprintSection
-                  sprint={sprint}
-                  issues={getSprintIssues(issues, sprint.sprintNumber)}
-                  members={members}
-                  current={sprint.sprintNumber === currentSprintNumber}
-                  past={past}
-                  pendingIssueId={pendingIssueId}
-                  onDropIssue={(issueId, column) =>
-                    moveIssue(issueId, {
-                      sprintNumber: sprint.sprintNumber,
-                      column,
-                    })
-                  }
-                />
-              </div>
-            );
-          })}
+                members={members}
+                current={sprint.sprintNumber === currentSprintNumber}
+                pendingIssueId={pendingIssueId}
+                onDropIssue={(issueId, column) =>
+                  moveIssue(issueId, {
+                    sprintNumber: sprint.sprintNumber,
+                    column,
+                  })
+                }
+              />
+            ))}
+          </div>
+          {/* Room below the last sprint so any sprint can scroll to the top. */}
+          <div className="min-h-[calc(100vh-10rem)]">
+            <div ref={bottomSentinel} aria-hidden className="h-px" />
+            {sprintsQuery.isFetching && <Skeleton className="mt-6 h-7 w-64" />}
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

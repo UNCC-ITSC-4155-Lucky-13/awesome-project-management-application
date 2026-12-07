@@ -1,10 +1,18 @@
-import { Typography } from "@/app/_components/typography";
+import { ChartColumnIcon } from "lucide-react";
 
-export default function Page() {
+import { PageContainer, PageHeader } from "@/app/_components/page-header";
+import { RolloverTable } from "./_components/rollover-table";
+
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}) {
+  const { projectId } = await params;
   return (
-    <div className="space-y-3">
-      <Typography variant="h1">Metrics</Typography>
-      <Typography variant="subtitle">View project progress here.</Typography>
-    </div>
+    <PageContainer>
+      <PageHeader title="Metrics" icon={<ChartColumnIcon />} />
+      <RolloverTable projectId={projectId} />
+    </PageContainer>
   );
 }

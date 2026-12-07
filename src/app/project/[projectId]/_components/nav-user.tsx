@@ -15,7 +15,7 @@ import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
 import { authClient } from "@/server/better-auth/client";
 import { ChevronUpIcon, LogOutIcon, SettingsIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 export function getUserInitials(name: string | null | undefined) {
@@ -42,6 +42,7 @@ export async function signOutAndRedirect(redirect: () => void) {
 }
 
 export function NavUser() {
+  const { projectId } = useParams<{ projectId?: string }>();
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -71,7 +72,11 @@ export function NavUser() {
   const displayName = user.name ?? user.email;
 
   const handlePreferences = () => {
-    router.push("/preferences");
+    router.push(
+      projectId
+        ? `/project/${encodeURIComponent(projectId)}/preferences`
+        : "/preferences",
+    );
   };
 
   const handleSignOut = async () => {
@@ -143,7 +148,7 @@ export function NavUser() {
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={handlePreferences}>
                 <SettingsIcon aria-hidden="true" />
-                Account Preferences
+                Preferences
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
@@ -153,7 +158,7 @@ export function NavUser() {
               onClick={handleSignOut}
             >
               <LogOutIcon />
-              {isSigningOut ? "Signing out..." : "Sign Out"}
+              {isSigningOut ? "Signing out..." : "Sign out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
