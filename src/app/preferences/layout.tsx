@@ -4,10 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { AppShell } from "@/app/_components/app-shell";
-import {
-  LAST_PROJECT_COOKIE,
-  PROJECT_SELECTION_PATH,
-} from "@/lib/project-navigation";
+import { LAST_PROJECT_COOKIE } from "@/lib/project-navigation";
 import { getSession } from "@/server/better-auth/server";
 import { db } from "@/server/db";
 import { projectMembers } from "@/server/db/schema";
@@ -43,8 +40,5 @@ export default async function PreferencesLayout({
     (await db.query.projectMembers.findFirst({
       where: eq(projectMembers.userId, session.user.id),
     }));
-  if (!membership) {
-    redirect(PROJECT_SELECTION_PATH);
-  }
-  return <AppShell projectId={membership.projectId}>{children}</AppShell>;
+  return <AppShell projectId={membership?.projectId}>{children}</AppShell>;
 }

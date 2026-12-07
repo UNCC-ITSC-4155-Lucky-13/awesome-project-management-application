@@ -5,6 +5,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   notInArray,
   sql,
@@ -238,13 +239,16 @@ export const storyRouter = createTRPCRouter({
         rejectPastSprint(sprintNumber, assignmentSprints, ctx.now);
       }
       return await ctx.db.transaction(async (tx) => {
-        const nextSprint = rolloverAssignment(
-          sprintNumber,
-          input.column ?? story.column,
-          assignmentSprints,
-          ctx.currentSprint,
-          ctx.now,
-        );
+        // Closed issues stay where they were, like prepareProject leaves them.
+        const nextSprint = story.closedAt
+          ? sprintNumber
+          : rolloverAssignment(
+              sprintNumber,
+              input.column ?? story.column,
+              assignmentSprints,
+              ctx.currentSprint,
+              ctx.now,
+            );
         const finalUpdate: Partial<typeof stories.$inferInsert> = {
           ...updateData,
           sprintNumber: nextSprint,
@@ -337,19 +341,23 @@ export const storyRouter = createTRPCRouter({
       }
       if (input.sprintScope === "none") {
         whereClause = and(whereClause, isNull(stories.sprintNumber))!;
-      } else if (input.sprintScope) {
-        const sprintNumbers = ctx.sprints
-          .filter((sprint) =>
-            input.sprintScope === "current"
-              ? sprint.sprintNumber === ctx.currentSprint?.sprintNumber
-              : sprint.endDate > ctx.now,
-          )
+      } else if (input.sprintScope === "current") {
+        const current = ctx.currentSprint?.sprintNumber;
+        if (!current) return [];
+        whereClause = and(whereClause, eq(stories.sprintNumber, current))!;
+      } else if (input.sprintScope === "upcoming") {
+        // Leave out ended sprints rather than list future ones, since the
+        // calculated schedule only reaches a few months ahead.
+        const ended = ctx.sprints
+          .filter((sprint) => sprint.endDate <= ctx.now)
           .map((sprint) => sprint.sprintNumber);
-        if (sprintNumbers.length === 0) return [];
-        whereClause = and(
-          whereClause,
-          inArray(stories.sprintNumber, sprintNumbers),
-        )!;
+        whereClause = and(whereClause, isNotNull(stories.sprintNumber))!;
+        if (ended.length > 0) {
+          whereClause = and(
+            whereClause,
+            notInArray(stories.sprintNumber, ended),
+          )!;
+        }
       }
 
       if (input.sprintNumber) {

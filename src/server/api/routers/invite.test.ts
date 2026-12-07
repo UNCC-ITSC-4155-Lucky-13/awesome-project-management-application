@@ -237,6 +237,20 @@ describe("inviteRouter", () => {
       }),
     ).toMatchObject({ projectId, userId: "invitee", role: "member" });
     expect(await db.query.projectInvites.findMany()).toEqual([]);
+    // New members start with their own "My issues" view.
+    expect(
+      await db.query.views.findMany({
+        where: (views, { eq }) => eq(views.ownerUserId, "invitee"),
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        projectId,
+        name: "My issues",
+        configuration: expect.objectContaining({
+          filters: { assigneeId: "me" },
+        }) as unknown,
+      }),
+    ]);
   });
 
   it("denies an active invite without adding membership", async () => {

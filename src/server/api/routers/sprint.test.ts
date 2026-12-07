@@ -370,6 +370,16 @@ describe("sprint API and blocking middleware", () => {
     expect(await readStory(closed.id)).toMatchObject({
       sprintNumber: "2026-1",
     });
+    // Editing a closed issue doesn't roll it over either.
+    await api.story.update({ id: closed.id, name: "Renamed" });
+    expect(await readStory(closed.id)).toMatchObject({
+      sprintNumber: "2026-1",
+    });
+    expect(
+      await db.query.storyRollovers.findMany({
+        where: (rollover, { eq }) => eq(rollover.storyId, closed.id),
+      }),
+    ).toEqual([]);
 
     await expect(api.story.getById({ id: overdue.id })).resolves.toMatchObject({
       rollovers: [{ fromSprint: "2026-1", toSprint: "2026-2" }],
@@ -381,6 +391,8 @@ describe("sprint API and blocking middleware", () => {
     vi.setSystemTime(date("2026-04-20"));
     const current = await seedStory(p.id, "2026-2");
     const later = await seedStory(p.id, "2026-4");
+    // Past the few months of schedule the server calculates ahead.
+    const farOff = await seedStory(p.id, "2027-20");
     const unscheduled = await seedStory(p.id, null);
     await api.story.update({
       id: later.id,
@@ -393,7 +405,7 @@ describe("sprint API and blocking middleware", () => {
       current.id,
     ]);
     expect(await ids({ projectId: p.id, sprintScope: "upcoming" })).toEqual(
-      [current.id, later.id].sort(),
+      [current.id, later.id, farOff.id].sort(),
     );
     expect(await ids({ projectId: p.id, sprintScope: "none" })).toEqual([
       unscheduled.id,

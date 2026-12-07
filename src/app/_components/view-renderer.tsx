@@ -32,7 +32,11 @@ import type { ViewConfiguration, ViewIssueField } from "@/server/db/schema";
 type Story = RouterOutputs["story"]["list"][number];
 type Member = RouterOutputs["member"]["list"][number];
 type Sprint = RouterOutputs["sprint"]["listSprints"][number];
-type CreateContext = { column?: string; sprintNumber?: string };
+type CreateContext = {
+  column?: string;
+  sprintNumber?: string;
+  assigneeIds?: string[];
+};
 
 const NO_ASSIGNEE = "__none__";
 const NO_SPRINT = "__unscheduled__";
@@ -73,6 +77,7 @@ function CreateIssueDialog({
             initialValues={{
               column: context.column ?? "backlog",
               sprintNumber: context.sprintNumber,
+              assigneeIds: context.assigneeIds,
             }}
             statusOptions={statusOptions}
             members={members}
@@ -109,6 +114,8 @@ function changesForGroup(
 ): IssueChanges {
   if (field === "assignee") {
     if (to === from) return {};
+    // "No assignee" only holds unassigned issues, so dropping there clears
+    // everyone rather than just the person it was dragged from.
     if (to === NO_ASSIGNEE) return { assigneeIds: [] };
     const kept = story.assignees
       .map((assignee) => assignee.userId)
@@ -333,6 +340,9 @@ export function ViewRenderer({
             ...(context.column ? { column: context.column } : {}),
             ...(context.sprintNumber
               ? { sprintNumber: context.sprintNumber }
+              : {}),
+            ...(context.assigneeIds
+              ? { assigneeIds: context.assigneeIds }
               : {}),
           });
         }}
