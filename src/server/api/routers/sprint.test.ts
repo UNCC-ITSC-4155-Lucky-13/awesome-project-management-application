@@ -415,6 +415,20 @@ describe("sprint API and blocking middleware", () => {
     ]);
   });
 
+  it("filters by sprint scope before the first sprint starts", async () => {
+    vi.setSystemTime(date("2026-03-01"));
+    const p = await project();
+    const planned = await seedStory(p.id, "2026-1");
+    const ids = async (input: Parameters<typeof api.story.list>[0]) =>
+      (await api.story.list(input)).map((story) => story.id);
+
+    // No sprint is running yet and none has ended.
+    expect(await ids({ projectId: p.id, sprintScope: "current" })).toEqual([]);
+    expect(await ids({ projectId: p.id, sprintScope: "upcoming" })).toEqual([
+      planned.id,
+    ]);
+  });
+
   const projectRequests: Record<
     string,
     (projectId: string, storyId: string) => Promise<unknown>
@@ -679,7 +693,7 @@ describe("sprint API and blocking middleware", () => {
     }
   });
 
-  it.each(["getById", "update", "close"] as const)(
+  it.each(["getById", "update", "close", "reopen"] as const)(
     "handles a concurrent deletion before story.%s acquires the lock",
     async (method) => {
       const p = await project();
@@ -692,7 +706,9 @@ describe("sprint API and blocking middleware", () => {
           ? api.story.update({ id: story.id, name: "Deleted" })
           : method === "close"
             ? api.story.close({ id: story.id, reason: "not_planned" })
-            : api.story.getById({ id: story.id });
+            : method === "reopen"
+              ? api.story.reopen({ id: story.id })
+              : api.story.getById({ id: story.id });
       // The uncommitted deletion is still visible to the initial project lookup.
       const outcome = expect(request).rejects.toMatchObject({
         code: "NOT_FOUND",

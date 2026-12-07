@@ -6,6 +6,7 @@ import {
   projectMembers,
   projects,
   user,
+  views,
 } from "@/server/db/schema";
 import {
   createTestCaller,
@@ -176,10 +177,17 @@ describe("inviteRouter", () => {
       callerFor("account-user", "Account User").invite.listSelf(),
     ).resolves.toHaveLength(1);
 
-    // Without a linked GitHub account there are simply no invitations.
+    // Without a linked GitHub account there are simply no invitations,
+    // and none can be answered.
     await expect(
       callerFor("named-user", "Named User").invite.listSelf(),
     ).resolves.toEqual([]);
+    await expect(
+      callerFor("named-user", "Named User").invite.respond({
+        projectId,
+        action: "accept",
+      }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
   });
 
   it("rejects invite checks when GitHub cannot retrieve the profile", async () => {
@@ -251,6 +259,37 @@ describe("inviteRouter", () => {
         }) as unknown,
       }),
     ]);
+  });
+
+  it("keeps a returning member's own views instead of adding My issues", async () => {
+    await createProject();
+    await createUser("invitee", "Invitee");
+    await linkGithubAccount("invitee", "returning");
+    await db.insert(views).values({
+      projectId,
+      ownerUserId: "invitee",
+      name: "Mine",
+      icon: "user",
+      configuration: {},
+    });
+    await db.insert(projectInvites).values({
+      projectId,
+      githubUsername: "returning",
+      createdBy: testSession.user.id,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await callerFor("invitee", "Invitee").invite.respond({
+      projectId,
+      action: "accept",
+    });
+    expect(
+      (
+        await db.query.views.findMany({
+          where: (table, { eq }) => eq(table.ownerUserId, "invitee"),
+        })
+      ).map((view) => view.name),
+    ).toEqual(["Mine"]);
   });
 
   it("denies an active invite without adding membership", async () => {

@@ -34,6 +34,7 @@ const requireProjectMember = async (
   }
 };
 
+/** The caller's GitHub username, or null when no GitHub account is linked. */
 const getGithubUsername = async (
   db: Database,
   sessionUser: Session["user"],
@@ -45,12 +46,7 @@ const getGithubUsername = async (
     ),
   });
 
-  if (!githubAccount?.accessToken) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: "A linked GitHub account is required for invitations.",
-    });
-  }
+  if (!githubAccount?.accessToken) return null;
 
   const response = await fetch("https://api.github.com/user", {
     headers: {
@@ -117,16 +113,10 @@ export const inviteRouter = createTRPCRouter({
     }),
 
   listSelf: protectedProcedure.query(async ({ ctx }) => {
+    const githubUsername = await getGithubUsername(ctx.db, ctx.session.user);
     // Invitations go to GitHub usernames, so an account without GitHub simply
     // has none.
-    const hasGithub = await ctx.db.query.account.findFirst({
-      where: and(
-        eq(account.userId, ctx.session.user.id),
-        eq(account.providerId, "github"),
-      ),
-    });
-    if (!hasGithub?.accessToken) return [];
-    const githubUsername = await getGithubUsername(ctx.db, ctx.session.user);
+    if (!githubUsername) return [];
     const now = new Date();
 
     return ctx.db
@@ -179,6 +169,12 @@ export const inviteRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const githubUsername = await getGithubUsername(ctx.db, ctx.session.user);
+      if (!githubUsername) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "A linked GitHub account is required for invitations.",
+        });
+      }
       const [invite] = await ctx.db
         .select()
         .from(projectInvites)
