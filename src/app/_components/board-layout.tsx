@@ -1,135 +1,120 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Typography } from "@/app/_components/typography";
+import { type ReactNode } from "react";
+
+import {
+  BoardColumn,
+  BOARD_COLUMN_WIDTH,
+} from "@/app/_components/board-column";
+import { IssueDropZone } from "@/app/_components/issue-drop-zone";
 import { cn } from "@/lib/utils";
 
-interface Column {
-  key: string;
-  label: string;
-  className?: string;
-}
-
-interface Row {
-  key: string;
-  label: string;
-}
-
-interface BoardLayoutProps {
-  /** Column definitions (e.g. statuses like backlog / todo / in_progress / done). */
-  columns: Column[];
-  /**
-   * Optional row groups (e.g. by assignee). When provided the board renders
-   * a swimlane for each row. When omitted all items appear in a single grid.
-   */
-  rows?: Row[];
-  /**
-   * Render the cards for a given column × row intersection.
-   * `rowKey` is undefined when no `rows` were supplied.
-   */
-  renderCell: (columnKey: string, rowKey: string | undefined) => ReactNode;
-  className?: string;
-}
+type Group = { key: string; label: ReactNode; icon?: ReactNode };
 
 /**
- * Reusable board grid that renders a horizontal set of columns with an
- * optional vertical swimlane dimension (rows).
- *
- * This component is intentionally layout-only – it has no data fetching or
- * mutation logic, making it easy to compose inside ViewRenderer or the
- * sprint-planning screen.
- *
- * Keyboard accessibility: column headings and row headings are rendered as
- * `<th>` / `<td>` elements inside a scroll-container so screen readers can
- * read the table structure. Cards inside each cell handle their own focus.
+ * Horizontally scrolling board of fixed-width columns. With `rows`, each row
+ * becomes a swimlane with its title above its cells.
  */
 export function BoardLayout({
   columns,
   rows,
+  count,
   renderCell,
+  renderFooter,
+  onDropIssue,
   className,
-}: BoardLayoutProps) {
-  if (!rows || rows.length === 0) {
-    // Simple column-only layout
-    return (
-      <div
-        className={cn("flex gap-4 overflow-x-auto pb-4", className)}
-        role="region"
-        aria-label="Board"
-      >
-        {columns.map((col) => (
-          <section
-            key={col.key}
-            aria-label={col.label}
-            className={cn(
-              "flex min-w-[220px] flex-1 flex-col gap-2",
-              col.className,
-            )}
-          >
-            <Typography
-              variant="h4"
-              className="text-muted-foreground text-sm font-semibold tracking-wide uppercase"
-            >
-              {col.label}
-            </Typography>
-            <div className="flex flex-1 flex-col gap-2">
-              {renderCell(col.key, undefined)}
-            </div>
-          </section>
-        ))}
-      </div>
-    );
-  }
-
-  // Swimlane layout: rows × columns
+}: {
+  columns: Group[];
+  rows?: Group[];
+  count: (columnKey: string, rowKey?: string) => number;
+  renderCell: (columnKey: string, rowKey?: string) => ReactNode;
+  renderFooter?: (columnKey: string, rowKey?: string) => ReactNode;
+  onDropIssue: (
+    issueId: string,
+    columnKey: string,
+    rowKey: string | undefined,
+    source: string | undefined,
+  ) => void;
+  className?: string;
+}) {
   return (
     <div
-      className={cn("overflow-x-auto", className)}
       role="region"
       aria-label="Board"
+      // Bleed to the page edges. The content carries the page padding so the
+      // first and last columns keep a gap from the edges at either end.
+      className={cn("-mx-4 overflow-x-auto pb-6 md:-mx-6", className)}
     >
-      <table className="w-full border-separate border-spacing-2">
-        <thead>
-          <tr>
-            {/* Row-label header cell */}
-            <th className="w-32 text-left" />
-            {columns.map((col) => (
-              <th
-                key={col.key}
-                scope="col"
-                className={cn("min-w-[200px] pb-2 text-left", col.className)}
-              >
-                <Typography
-                  variant="h4"
-                  className="text-muted-foreground text-sm font-semibold tracking-wide uppercase"
-                >
-                  {col.label}
-                </Typography>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key}>
-              <th
-                scope="row"
-                className="text-muted-foreground max-w-[120px] truncate pr-3 text-left align-top text-sm font-medium"
-                title={row.label}
-              >
-                {row.label}
-              </th>
-              {columns.map((col) => (
-                <td key={col.key} className="align-top">
-                  <div className="flex flex-col gap-2">
-                    {renderCell(col.key, row.key)}
-                  </div>
-                </td>
-              ))}
-            </tr>
+      {!rows?.length ? (
+        <div className="flex w-max items-start gap-3 px-4 md:px-6">
+          {columns.map((column) => (
+            <BoardColumn
+              key={column.key}
+              title={column.label}
+              icon={column.icon}
+              count={count(column.key)}
+              onDropIssue={(issueId, source) =>
+                onDropIssue(issueId, column.key, undefined, source)
+              }
+              footer={renderFooter?.(column.key)}
+            >
+              {renderCell(column.key)}
+            </BoardColumn>
           ))}
-        </tbody>
-      </table>
+        </div>
+      ) : (
+        <div className="flex w-max flex-col gap-4 px-4 md:px-6">
+          <div className="bg-background sticky top-0 z-10 flex gap-3">
+            {columns.map((column) => (
+              <div
+                key={column.key}
+                className={cn(
+                  BOARD_COLUMN_WIDTH,
+                  "flex h-9 shrink-0 items-center gap-2 px-3 text-sm font-medium",
+                )}
+              >
+                {column.icon}
+                {column.label}
+                <span className="text-muted-foreground tabular-nums">
+                  {count(column.key)}
+                </span>
+              </div>
+            ))}
+          </div>
+          {rows.map((row) => (
+            <section key={row.key} className="flex flex-col gap-2">
+              <h3 className="sticky left-4 flex w-fit items-center gap-2 px-1 text-sm font-medium md:left-6">
+                {row.icon}
+                {row.label}
+                <span className="text-muted-foreground tabular-nums">
+                  {columns.reduce(
+                    (total, column) => total + count(column.key, row.key),
+                    0,
+                  )}
+                </span>
+              </h3>
+              <div className="flex gap-3">
+                {columns.map((column) => (
+                  <IssueDropZone
+                    key={column.key}
+                    aria-label={`${typeof row.label === "string" ? row.label : ""} ${typeof column.label === "string" ? column.label : ""}`.trim()}
+                    onDropIssue={(issueId, source) =>
+                      onDropIssue(issueId, column.key, row.key, source)
+                    }
+                    className={cn(
+                      BOARD_COLUMN_WIDTH,
+                      "bg-muted/40 flex min-h-20 shrink-0 flex-col gap-2 rounded-xl p-2",
+                    )}
+                  >
+                    {renderCell(column.key, row.key)}
+                    {renderFooter?.(column.key, row.key)}
+                  </IssueDropZone>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -6,12 +6,19 @@ import { cn } from "@/lib/utils";
 
 /** Identifies issue drags so drop zones ignore dragged text, links and files. */
 const ISSUE_DRAG_TYPE = "application/x-issue-id";
+/** Which group the card was dragged out of, when its board needs to know. */
+const SOURCE_DRAG_TYPE = "application/x-issue-source";
 
 /** Starts a native drag that carries an issue id. `IssueCard` calls this. */
-export function setIssueDragData(dataTransfer: DataTransfer, issueId: string) {
+export function setIssueDragData(
+  dataTransfer: DataTransfer,
+  issueId: string,
+  source?: string,
+) {
   dataTransfer.effectAllowed = "move";
   dataTransfer.setData(ISSUE_DRAG_TYPE, issueId);
   dataTransfer.setData("text/plain", issueId);
+  if (source !== undefined) dataTransfer.setData(SOURCE_DRAG_TYPE, source);
 }
 
 const isIssueDrag = (dataTransfer: DataTransfer) =>
@@ -21,8 +28,8 @@ type IssueDropZoneProps = Omit<
   ComponentProps<"div">,
   "onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop"
 > & {
-  /** Called with the dropped issue's id. */
-  onDropIssue: (issueId: string) => void;
+  /** Called with the dropped issue's id and the card's `dragSource`, if any. */
+  onDropIssue: (issueId: string, source?: string) => void;
 };
 
 /**
@@ -60,7 +67,10 @@ export function IssueDropZone({
         if (!isIssueDrag(event.dataTransfer)) return;
         event.preventDefault();
         setOver(false);
-        onDropIssue(event.dataTransfer.getData(ISSUE_DRAG_TYPE));
+        onDropIssue(
+          event.dataTransfer.getData(ISSUE_DRAG_TYPE),
+          event.dataTransfer.getData(SOURCE_DRAG_TYPE) || undefined,
+        );
       }}
     />
   );

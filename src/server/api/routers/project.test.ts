@@ -61,6 +61,7 @@ describe("projectRouter", () => {
     ).toEqual([
       { name: "Board", ownerUserId: null },
       { name: "By person", ownerUserId: null },
+      { name: "My issues", ownerUserId: testSession.user.id },
     ]);
   });
 
@@ -84,6 +85,7 @@ describe("projectRouter", () => {
       ).map(({ name, ownerUserId }) => ({ name, ownerUserId })),
     ).toEqual([
       { name: "By person", ownerUserId: null },
+      { name: "My issues", ownerUserId: testSession.user.id },
       { name: "Board", ownerUserId: null },
     ]);
   });

@@ -203,7 +203,7 @@ export function MemberList({
                       >
                         <SelectValue className="capitalize" />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent alignItemWithTrigger={false}>
                         {ROLES.map((role) => (
                           <SelectItem key={role} value={role}>
                             <span className="capitalize">{role}</span>

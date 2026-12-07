@@ -3,14 +3,11 @@
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
   FieldError,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -29,7 +26,7 @@ import {
   isPastSprint,
   isPastSprintNumber,
 } from "@/lib/sprint";
-import { Typography } from "@/app/_components/typography";
+import { AssigneeSelect } from "@/app/_components/assignee-picker";
 import { api, type RouterOutputs } from "@/trpc/react";
 
 type Member = RouterOutputs["member"]["list"][number];
@@ -262,7 +259,7 @@ export function IssueEditor({
               <SelectTrigger id="issue-status" className="w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false}>
                 {statusItems.map((item) => (
                   <SelectItem key={item.value} value={item.value}>
                     {item.label}
@@ -307,7 +304,7 @@ export function IssueEditor({
             <SelectTrigger id="issue-sprint" className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent alignItemWithTrigger={false}>
               {sprintItems.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
@@ -317,38 +314,19 @@ export function IssueEditor({
           </Select>
         </Field>
 
-        <FieldSet>
-          <FieldLegend variant="label">Assignees</FieldLegend>
-          {members.length ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {members.map((member) => {
-                const id = `issue-assignee-${member.userId}`;
-                return (
-                  <Field key={member.userId} orientation="horizontal">
-                    <Checkbox
-                      id={id}
-                      checked={assigneeIds.includes(member.userId)}
-                      disabled={isPending}
-                      onCheckedChange={(checked) => {
-                        setAssigneeIds((selected) =>
-                          checked
-                            ? [...selected, member.userId]
-                            : selected.filter((id) => id !== member.userId),
-                        );
-                        setErrorMessage(undefined);
-                      }}
-                    />
-                    <FieldLabel htmlFor={id}>{member.name}</FieldLabel>
-                  </Field>
-                );
-              })}
-            </div>
-          ) : (
-            <Typography variant="caption">
-              No project members are available to assign.
-            </Typography>
-          )}
-        </FieldSet>
+        <Field>
+          <FieldLabel htmlFor="issue-assignees">Assignees</FieldLabel>
+          <AssigneeSelect
+            id="issue-assignees"
+            members={members}
+            value={assigneeIds}
+            disabled={isPending}
+            onChange={(next) => {
+              setAssigneeIds(next);
+              setErrorMessage(undefined);
+            }}
+          />
+        </Field>
 
         <FieldError>{errorMessage}</FieldError>
 

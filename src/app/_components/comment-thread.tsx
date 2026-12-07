@@ -172,7 +172,7 @@ export function CommentThread({ projectId, storyId }: CommentThreadProps) {
         >
           Comments
           {comments.data && (
-            <span className="text-muted-foreground ml-2 text-base font-normal">
+            <span className="text-muted-foreground ml-1 font-normal">
               ({items.length})
             </span>
           )}

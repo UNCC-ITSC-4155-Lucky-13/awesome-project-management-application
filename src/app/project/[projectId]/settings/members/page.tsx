@@ -1,4 +1,6 @@
-import { Typography } from "@/app/_components/typography";
+import { UsersIcon } from "lucide-react";
+
+import { PageContainer, PageHeader } from "@/app/_components/page-header";
 import { getSession } from "@/server/better-auth/server";
 
 import { ProjectMembers } from "./_components/project-members";
@@ -12,14 +14,9 @@ export default async function Page({
   const session = await getSession();
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8">
-      <div className="space-y-3">
-        <Typography variant="h1">Manage members</Typography>
-        <Typography variant="subtitle">
-          Manage project members and invitations here.
-        </Typography>
-      </div>
+    <PageContainer>
+      <PageHeader title="Members" icon={<UsersIcon />} />
       <ProjectMembers projectId={projectId} currentUserId={session?.user.id} />
-    </div>
+    </PageContainer>
   );
 }

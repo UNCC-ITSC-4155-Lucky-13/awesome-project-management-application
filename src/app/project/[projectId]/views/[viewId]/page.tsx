@@ -1,66 +1,56 @@
 "use client";
 
-import { useEffect } from "react";
 import { useParams } from "next/navigation";
-import { api } from "@/trpc/react";
-import { ViewHeader } from "@/app/_components/view-header";
-import { ViewRenderer } from "@/app/_components/view-renderer";
-import { Spinner } from "@/components/ui/spinner";
+
+import { PageHeader } from "@/app/_components/page-header";
 import { Typography } from "@/app/_components/typography";
-import { toast } from "@/components/ui/toast";
+import { ViewIcon } from "@/app/_components/view-icon";
+import { ViewRenderer } from "@/app/_components/view-renderer";
+import { ViewSettings } from "@/app/_components/view-settings";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/trpc/react";
 
 export default function ViewPage() {
   const { projectId, viewId } = useParams<{
     projectId: string;
     viewId: string;
   }>();
+  const view = api.view.getById.useQuery(
+    { projectId, id: viewId },
+    { retry: false },
+  );
 
-  // Fetch the view definition
-  const {
-    data: view,
-    isLoading: viewLoading,
-    error: viewError,
-  } = api.view.getById.useQuery({ projectId, id: viewId }, { retry: false });
+  if (view.isLoading) {
+    return <Skeleton className="h-64 w-72 rounded-xl" />;
+  }
 
-  // Show toast when the query errors
-  useEffect(() => {
-    if (viewError) toast.add({ type: "error", title: viewError.message });
-  }, [viewError]);
-
-  // If loading view definition, show spinner
-  if (viewLoading) return <Spinner className="mx-auto my-8" />;
-
-  if (viewError || !view) {
+  if (!view.data) {
     return (
-      <div className="p-8 text-center" role="alert">
+      <div className="py-16 text-center" role="alert">
+        <PageHeader title="View not found" />
         <Typography variant="h2">View not found</Typography>
-        <p className="text-muted-foreground mt-2">
-          {viewError?.message ??
-            "The requested view does not exist or you lack permission."}
-        </p>
+        <Typography variant="caption" className="mt-1">
+          It may have been deleted, or it belongs to someone else.
+        </Typography>
       </div>
     );
   }
 
   return (
-    <div key={view.id} className="flex h-full flex-col">
-      {/* Header with name/icon and edit/delete controls */}
-      <ViewHeader
-        viewId={view.id}
-        projectId={projectId}
-        initialName={view.name}
-        initialIcon={view.icon}
-        initialConfiguration={view.configuration}
-        ownerUserId={view.ownerUserId}
+    <div key={view.data.id}>
+      <PageHeader
+        title={view.data.name}
+        icon={<ViewIcon icon={view.data.icon} />}
       />
-
-      {/* Main content – render columns based on configuration */}
-      <div className="flex-1 overflow-y-auto p-4">
-        <ViewRenderer
-          projectId={projectId}
-          configuration={view.configuration}
-        />
-      </div>
+      <ViewSettings
+        key={view.data.updatedAt?.toISOString()}
+        view={view.data}
+        projectId={projectId}
+      />
+      <ViewRenderer
+        projectId={projectId}
+        configuration={view.data.configuration}
+      />
     </div>
   );
 }

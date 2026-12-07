@@ -1,4 +1,6 @@
-import { Typography } from "@/app/_components/typography";
+import { SettingsIcon } from "lucide-react";
+
+import { PageContainer, PageHeader } from "@/app/_components/page-header";
 import { ProjectSettings } from "./_components/project-settings";
 
 export default async function Page({
@@ -8,12 +10,9 @@ export default async function Page({
 }) {
   const { projectId } = await params;
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6">
-      <Typography variant="h1">Project settings</Typography>
-      <Typography variant="subtitle">
-        Manage project details and sprint scheduling.
-      </Typography>
+    <PageContainer>
+      <PageHeader title="Settings" icon={<SettingsIcon />} />
       <ProjectSettings key={projectId} projectId={projectId} />
-    </div>
+    </PageContainer>
   );
 }

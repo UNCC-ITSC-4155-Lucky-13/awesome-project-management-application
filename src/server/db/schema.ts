@@ -322,6 +322,15 @@ export const sessionRelations = relations(session, ({ one }) => ({
 }));
 
 /**
+ * Why an issue was closed. Closing is separate from the Done status: an issue
+ * can be closed as not planned from any status.
+ */
+export const issueCloseReason = pgEnum("issue_close_reason", [
+  "completed",
+  "not_planned",
+]);
+
+/**
  * Stories (task/cards) within a project.
  */
 export const stories = pgTable(
@@ -350,6 +359,9 @@ export const stories = pgTable(
       .$defaultFn(() => new Date())
       .notNull(),
     updatedAt: d.timestamp({ withTimezone: true }).$onUpdate(() => new Date()),
+    /** Set when the issue is closed. Closed issues leave boards and sprints. */
+    closedAt: d.timestamp({ withTimezone: true }),
+    closeReason: issueCloseReason(),
   }),
   (t) => [
     index("story_project_idx").on(t.projectId),
@@ -391,6 +403,43 @@ export const storiesRelations = relations(stories, ({ one, many }) => ({
   creator: one(user, { fields: [stories.creatorId], references: [user.id] }),
   assignees: many(storyAssignees),
   comments: many(comments),
+  rollovers: many(storyRollovers),
+}));
+
+/**
+ * One row each time an unfinished issue moves out of an ended sprint into the
+ * current one.
+ */
+export const storyRollovers = pgTable(
+  "story_rollover",
+  (d) => ({
+    id: d.uuid().primaryKey().defaultRandom(),
+    storyId: d
+      .uuid()
+      .notNull()
+      .references(() => stories.id, { onDelete: "cascade" }),
+    projectId: d
+      .uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    fromSprint: d.varchar({ length: 8 }).notNull(),
+    toSprint: d.varchar({ length: 8 }).notNull(),
+    rolledAt: d
+      .timestamp({ withTimezone: true })
+      .$defaultFn(() => new Date())
+      .notNull(),
+  }),
+  (t) => [
+    index("story_rollover_story_idx").on(t.storyId),
+    index("story_rollover_project_idx").on(t.projectId),
+  ],
+);
+
+export const storyRolloversRelations = relations(storyRollovers, ({ one }) => ({
+  story: one(stories, {
+    fields: [storyRollovers.storyId],
+    references: [stories.id],
+  }),
 }));
 
 export const storyAssigneesRelations = relations(storyAssignees, ({ one }) => ({
@@ -444,8 +493,13 @@ export type ViewSort =
       direction?: "asc" | "desc";
     };
 
+/** Which sprints a view shows, measured from today. */
+export type ViewSprintScope = "current" | "upcoming" | "none";
+
 export type ViewFilters = {
   sprintNumber?: string | null;
+  sprintScope?: ViewSprintScope | null;
+  /** A user ID, "me" for whoever is viewing, or null for unassigned. */
   assigneeId?: string | null;
   column?: string | null;
   status?: string | null;

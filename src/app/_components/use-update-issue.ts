@@ -18,13 +18,47 @@ export type IssueChanges = {
   assigneeIds?: string[];
 };
 
+type Detail = RouterOutputs["story"]["getById"];
+type Member = RouterOutputs["member"]["list"][number];
+
+/** An issue with board edits applied, for showing them before they save. */
+function withChanges<
+  T extends Pick<Story, "id" | "column" | "sprintNumber" | "assignees">,
+>(issue: T, changes: IssueChanges, members: Member[]): T {
+  const next = { ...issue };
+  if (changes.column !== undefined) next.column = changes.column;
+  if (changes.sprintNumber !== undefined) {
+    next.sprintNumber = changes.sprintNumber;
+  }
+  if (changes.assigneeIds) {
+    next.assignees = changes.assigneeIds.flatMap((userId) => {
+      const existing = issue.assignees.find(
+        (assignee) => assignee.userId === userId,
+      );
+      if (existing) return [existing];
+      const member = members.find((item) => item.userId === userId);
+      return member
+        ? [
+            {
+              storyId: issue.id,
+              userId,
+              user: { id: userId, name: member.name, image: member.image },
+            },
+          ]
+        : [];
+    });
+  }
+  return next;
+}
+
 const sameMembers = (a: string[], b: string[]) =>
   a.length === b.length && a.every((id) => b.includes(id));
 
 /**
  * Shared issue mutation for drag and drop and quick edits. It sends only the
  * fields that change, blocks moves into ended sprints before calling the
- * server, refreshes issue and sprint queries, and toasts server errors.
+ * server, moves the card right away (dimmed until saved), then refreshes
+ * issue and sprint queries and toasts server errors.
  *
  * Pass the project's sprints (from `sprint.listSprints`) so drops onto an ended
  * sprint are caught locally.
@@ -38,7 +72,40 @@ export function useUpdateIssue({
 }) {
   const utils = api.useUtils();
   const mutation = api.story.update.useMutation({
-    onError: (error) => {
+    // Show the change on every board and the issue page now, so the card
+    // dims where it landed and quick edits build on each other.
+    onMutate: async ({ id, ...changes }) => {
+      await Promise.all([
+        utils.story.list.cancel({ projectId }),
+        utils.story.getById.cancel({ id }),
+      ]);
+      const members = utils.member.list.getData({ projectId }) ?? [];
+      let previous: Story | undefined;
+      utils.story.list.setQueriesData({ projectId }, {}, (stories) =>
+        stories?.map((story) => {
+          if (story.id !== id) return story;
+          previous = story;
+          return withChanges(story, changes, members);
+        }),
+      );
+      let previousDetail: Detail | undefined;
+      utils.story.getById.setQueriesData({ id }, {}, (issue) => {
+        previousDetail = issue;
+        return issue && withChanges(issue, changes, members);
+      });
+      return { previous, previousDetail };
+    },
+    onError: (error, { id }, context) => {
+      // Put the issue back, in case the refresh below fails too.
+      const { previous, previousDetail } = context ?? {};
+      if (previous) {
+        utils.story.list.setQueriesData({ projectId }, {}, (stories) =>
+          stories?.map((story) => (story.id === id ? previous : story)),
+        );
+      }
+      if (previousDetail) {
+        utils.story.getById.setQueriesData({ id }, {}, () => previousDetail);
+      }
       toast.add({
         type: "error",
         title: "Could not update issue",

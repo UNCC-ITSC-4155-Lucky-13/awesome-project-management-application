@@ -6,16 +6,19 @@ import { cn } from "@/lib/utils";
 const typographyVariants = cva("", {
   variants: {
     variant: {
-      h1: "font-heading text-4xl font-semibold tracking-tight sm:text-5xl",
-      h2: "font-heading text-3xl font-semibold tracking-tight",
-      h3: "font-heading text-2xl font-semibold tracking-tight",
-      h4: "font-heading text-xl font-semibold tracking-tight",
-      h5: "font-heading text-lg font-semibold tracking-tight",
-      h6: "font-heading text-base font-semibold tracking-tight",
-      p: "text-base leading-7",
-      lead: "text-2xl",
-      subtitle: "text-lg text-muted-foreground",
+      // App scale: page titles live in the top bar, so in-page headings stay
+      // small. Marketing pages pass their own sizes through className.
+      h1: "font-heading text-2xl font-semibold tracking-tight",
+      h2: "font-heading text-lg font-semibold tracking-tight",
+      h3: "font-heading text-base font-semibold",
+      h4: "text-sm font-semibold",
+      h5: "text-sm font-medium",
+      h6: "text-sm font-medium",
+      p: "text-sm leading-6",
+      lead: "text-lg",
+      subtitle: "text-sm text-muted-foreground",
       caption: "text-sm text-muted-foreground",
+      meta: "text-xs text-muted-foreground",
     },
   },
   defaultVariants: {
@@ -41,6 +44,7 @@ const defaultElement: Record<
   lead: "p",
   subtitle: "p",
   caption: "p",
+  meta: "p",
 };
 
 type TypographyProps = React.HTMLAttributes<HTMLElement> &

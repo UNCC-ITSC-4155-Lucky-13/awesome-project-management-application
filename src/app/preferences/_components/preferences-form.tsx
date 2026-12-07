@@ -1,117 +1,102 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CheckIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { MonitorIcon, MoonIcon, SunIcon, UserCogIcon } from "lucide-react";
 
+import { PageContainer, PageHeader } from "@/app/_components/page-header";
 import { Typography } from "@/app/_components/typography";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle,
+} from "@/components/ui/field";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
 import { api } from "@/trpc/react";
 
 type Theme = "light" | "dark" | "system";
 
-const choices: {
+const THEMES: {
   value: Theme;
   label: string;
   description: string;
   icon: typeof SunIcon;
 }[] = [
   {
-    value: "light",
-    label: "Light",
-    description: "Use a light appearance.",
-    icon: SunIcon,
-  },
-  {
-    value: "dark",
-    label: "Dark",
-    description: "Use a dark appearance.",
-    icon: MoonIcon,
-  },
-  {
     value: "system",
     label: "System",
-    description: "Follow your device appearance.",
+    description: "Match your device.",
     icon: MonitorIcon,
   },
+  {
+    value: "light",
+    label: "Light",
+    description: "Always light.",
+    icon: SunIcon,
+  },
+  { value: "dark", label: "Dark", description: "Always dark.", icon: MoonIcon },
 ];
 
 export function PreferencesForm() {
   const utils = api.useUtils();
   const preferences = api.user.getPreferences.useQuery();
   const updatePreferences = api.user.updatePreferences.useMutation({
-    onSuccess: async (updated) => {
-      setSelectedTheme(updated.theme);
-      await utils.user.getPreferences.invalidate();
-    },
+    onSuccess: () => utils.user.getPreferences.invalidate(),
+    onError: () =>
+      toast.add({
+        type: "error",
+        title: "Could not save your theme",
+        description: "Please try again.",
+      }),
   });
-  const [selectedTheme, setSelectedTheme] = useState<Theme>("system");
-
-  useEffect(() => {
-    if (preferences.data?.theme) {
-      setSelectedTheme(preferences.data.theme);
-    }
-  }, [preferences.data?.theme]);
-
-  const saveTheme = (theme: Theme) => {
-    updatePreferences.mutate({ theme });
-  };
+  const theme =
+    (updatePreferences.isPending
+      ? updatePreferences.variables?.theme
+      : preferences.data?.theme) ?? "system";
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-8">
-      <div>
-        <Typography variant="h1">Preferences</Typography>
-        <Typography variant="subtitle">
-          Customize how BetterJira looks for you.
-        </Typography>
-      </div>
-      <Card>
-        <CardHeader>
+    <PageContainer>
+      <PageHeader title="Preferences" icon={<UserCogIcon />} />
+      <section className="space-y-3">
+        <div>
           <Typography variant="h2">Appearance</Typography>
           <Typography variant="caption">
-            Choose the appearance used across the application.
+            Applies on every device you sign in to.
           </Typography>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-3">
-          {preferences.isPending && (
-            <Typography variant="caption" className="sm:col-span-3">
-              Loading your appearance preference...
-            </Typography>
-          )}
-          {choices.map(({ value, label, description, icon: Icon }) => {
-            const selected = selectedTheme === value;
-            return (
-              <Button
-                key={value}
-                type="button"
-                variant="outline"
-                disabled={preferences.isPending || updatePreferences.isPending}
-                aria-pressed={selected}
-                onClick={() => saveTheme(value)}
-                className={cn(
-                  "h-auto min-h-32 flex-col items-start justify-between gap-4 p-4 text-left",
-                  selected && "border-primary ring-primary/20 ring-2",
-                )}
-              >
-                <span className="flex w-full items-center justify-between">
-                  <Icon aria-hidden="true" />
-                  {selected && <CheckIcon aria-label="Selected" />}
-                </span>
-                <span>
-                  <span className="block font-medium">{label}</span>
-                  <span className="text-muted-foreground">{description}</span>
-                </span>
-              </Button>
-            );
-          })}
-        </CardContent>
-        {(preferences.isError || updatePreferences.isError) && (
-          <Typography variant="caption" className="text-destructive px-6 pb-6">
-            Unable to save your appearance preference. Please try again.
-          </Typography>
+        </div>
+        {preferences.isPending ? (
+          <Skeleton className="h-20 w-full" />
+        ) : (
+          <RadioGroup
+            value={theme}
+            onValueChange={(value) =>
+              updatePreferences.mutate({ theme: value as Theme })
+            }
+            className="grid gap-3 sm:grid-cols-3"
+            aria-label="Theme"
+          >
+            {THEMES.map(({ value, label, description, icon: Icon }) => (
+              <FieldLabel key={value} htmlFor={`theme-${value}`}>
+                <Field orientation="horizontal">
+                  <FieldContent>
+                    <FieldTitle>
+                      <Icon
+                        aria-hidden
+                        className="text-muted-foreground size-4"
+                      />
+                      {label}
+                    </FieldTitle>
+                    <FieldDescription>{description}</FieldDescription>
+                  </FieldContent>
+                  <RadioGroupItem value={value} id={`theme-${value}`} />
+                </Field>
+              </FieldLabel>
+            ))}
+          </RadioGroup>
         )}
-      </Card>
-    </main>
+      </section>
+    </PageContainer>
   );
 }

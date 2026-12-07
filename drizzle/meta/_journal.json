@@ -64,6 +64,13 @@
       "when": 1795032360049,
       "tag": "0008-create-views-table",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796604772725,
+      "tag": "0009_close_issues_and_rollovers",
+      "breakpoints": true
     }
   ]
 }

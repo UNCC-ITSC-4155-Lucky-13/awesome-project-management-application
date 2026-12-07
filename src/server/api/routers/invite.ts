@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import { ensurePersonalDefaultViews } from "@/server/lib/default-views";
 import type { db } from "@/server/db";
 import type { Session } from "@/server/better-auth/config";
 import {
@@ -33,6 +34,7 @@ const requireProjectMember = async (
   }
 };
 
+/** The caller's GitHub username, or null when no GitHub account is linked. */
 const getGithubUsername = async (
   db: Database,
   sessionUser: Session["user"],
@@ -44,12 +46,7 @@ const getGithubUsername = async (
     ),
   });
 
-  if (!githubAccount?.accessToken) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: "A linked GitHub account is required for invitations.",
-    });
-  }
+  if (!githubAccount?.accessToken) return null;
 
   const response = await fetch("https://api.github.com/user", {
     headers: {
@@ -117,6 +114,9 @@ export const inviteRouter = createTRPCRouter({
 
   listSelf: protectedProcedure.query(async ({ ctx }) => {
     const githubUsername = await getGithubUsername(ctx.db, ctx.session.user);
+    // Invitations go to GitHub usernames, so an account without GitHub simply
+    // has none.
+    if (!githubUsername) return [];
     const now = new Date();
 
     return ctx.db
@@ -169,6 +169,12 @@ export const inviteRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const githubUsername = await getGithubUsername(ctx.db, ctx.session.user);
+      if (!githubUsername) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "A linked GitHub account is required for invitations.",
+        });
+      }
       const [invite] = await ctx.db
         .select()
         .from(projectInvites)
@@ -195,6 +201,11 @@ export const inviteRouter = createTRPCRouter({
               role: "member",
             })
             .onConflictDoNothing();
+          await ensurePersonalDefaultViews(
+            tx,
+            input.projectId,
+            ctx.session.user.id,
+          );
         }
         await tx.delete(projectInvites).where(eq(projectInvites.id, invite.id));
       });

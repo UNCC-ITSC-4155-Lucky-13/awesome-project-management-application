@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { httpBatchStreamLink, loggerLink } from "@trpc/client";
+import { httpBatchStreamLink, loggerLink, TRPCClientError } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
 import { useState } from "react";
@@ -9,6 +9,28 @@ import SuperJSON from "superjson";
 
 import { type AppRouter } from "@/server/api/root";
 import { createQueryClient } from "./query-client";
+
+/**
+ * Errors the UI already explains to the user (missing access, not found, bad
+ * input). Logging them would only add noise and open the Next.js dev overlay.
+ */
+const HANDLED_ERROR_CODES = new Set([
+  "BAD_REQUEST",
+  "UNAUTHORIZED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "PRECONDITION_FAILED",
+]);
+
+const isUnexpectedError = (result: unknown) =>
+  result instanceof Error &&
+  !(
+    result instanceof TRPCClientError &&
+    HANDLED_ERROR_CODES.has(
+      (result.data as { code?: string } | undefined)?.code ?? "",
+    )
+  );
 
 let clientQueryClientSingleton: QueryClient | undefined = undefined;
 const getQueryClient = () => {
@@ -46,8 +68,7 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
       links: [
         loggerLink({
           enabled: (op) =>
-            process.env.NODE_ENV === "development" ||
-            (op.direction === "down" && op.result instanceof Error),
+            op.direction === "down" && isUnexpectedError(op.result),
         }),
         httpBatchStreamLink({
           transformer: SuperJSON,

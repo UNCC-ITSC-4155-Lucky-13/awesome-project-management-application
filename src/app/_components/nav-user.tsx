@@ -143,7 +143,7 @@ export function NavUser() {
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={handlePreferences}>
                 <SettingsIcon aria-hidden="true" />
-                Account Preferences
+                Preferences
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
@@ -153,7 +153,7 @@ export function NavUser() {
               onClick={handleSignOut}
             >
               <LogOutIcon />
-              {isSigningOut ? "Signing out..." : "Sign Out"}
+              {isSigningOut ? "Signing out..." : "Sign out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

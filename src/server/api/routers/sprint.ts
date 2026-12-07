@@ -14,8 +14,8 @@ export const sprintRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string().uuid(),
-        pastCount: z.number().int().min(0).max(100).default(3),
-        futureCount: z.number().int().min(0).max(100).default(6),
+        pastCount: z.number().int().min(0).max(500).default(3),
+        futureCount: z.number().int().min(0).max(500).default(6),
         year: z.number().int().min(1000).max(9998).optional(),
       }),
     )

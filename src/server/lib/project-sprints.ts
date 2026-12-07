@@ -1,6 +1,6 @@
 import { millisecondsInWeek } from "date-fns/constants";
 import { TRPCError } from "@trpc/server";
-import { and, asc, eq, gt, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 
 import type { db } from "@/server/db";
 import {
@@ -8,6 +8,7 @@ import {
   projects,
   sprintScheduleChanges,
   stories,
+  storyRollovers,
 } from "@/server/db/schema";
 import {
   cadenceBoundary,
@@ -49,16 +50,39 @@ export async function prepareProject(
       .filter((sprint) => sprint.endDate <= now)
       .map((sprint) => sprint.sprintNumber);
     if (ended.length) {
-      await tx
-        .update(stories)
-        .set({ sprintNumber: currentSprint.sprintNumber })
+      // Unfinished, open issues in an ended sprint move to the current one.
+      // Each move is recorded so it can be flagged and reported.
+      const rolled = await tx
+        .select({ id: stories.id, sprintNumber: stories.sprintNumber })
+        .from(stories)
         .where(
           and(
             eq(stories.projectId, projectId),
             ne(stories.column, "done"),
+            isNull(stories.closedAt),
             inArray(stories.sprintNumber, ended),
           ),
         );
+      if (rolled.length) {
+        await tx
+          .update(stories)
+          .set({ sprintNumber: currentSprint.sprintNumber })
+          .where(
+            inArray(
+              stories.id,
+              rolled.map((story) => story.id),
+            ),
+          );
+        await tx.insert(storyRollovers).values(
+          rolled.map((story) => ({
+            storyId: story.id,
+            projectId,
+            fromSprint: story.sprintNumber!,
+            toSprint: currentSprint.sprintNumber,
+            rolledAt: now,
+          })),
+        );
+      }
     }
   }
   return { project, membership, changes, sprints, currentSprint, now };

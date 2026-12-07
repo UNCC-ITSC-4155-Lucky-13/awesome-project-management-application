@@ -353,13 +353,90 @@ describe("sprint API and blocking middleware", () => {
     expect(await api.story.list({ projectId: p.id })).toEqual(first);
   });
 
+  it("records each rollover and flags the issue", async () => {
+    const p = await project();
+    const overdue = await seedStory(p.id, "2026-1");
+    const closed = await seedStory(p.id, "2026-1");
+    await api.story.close({ id: closed.id, reason: "not_planned" });
+    vi.setSystemTime(date("2026-04-20"));
+
+    const listed = await api.story.list({ projectId: p.id });
+    expect(listed.find((s) => s.id === overdue.id)).toMatchObject({
+      sprintNumber: "2026-2",
+      rolloverCount: 1,
+    });
+    // Closed issues stay where they were and are not listed on boards.
+    expect(listed.some((s) => s.id === closed.id)).toBe(false);
+    expect(await readStory(closed.id)).toMatchObject({
+      sprintNumber: "2026-1",
+    });
+    // Editing a closed issue doesn't roll it over either.
+    await api.story.update({ id: closed.id, name: "Renamed" });
+    expect(await readStory(closed.id)).toMatchObject({
+      sprintNumber: "2026-1",
+    });
+    expect(
+      await db.query.storyRollovers.findMany({
+        where: (rollover, { eq }) => eq(rollover.storyId, closed.id),
+      }),
+    ).toEqual([]);
+
+    await expect(api.story.getById({ id: overdue.id })).resolves.toMatchObject({
+      rollovers: [{ fromSprint: "2026-1", toSprint: "2026-2" }],
+    });
+  });
+
+  it("filters by current, upcoming or no sprint, and by the caller", async () => {
+    const p = await project();
+    vi.setSystemTime(date("2026-04-20"));
+    const current = await seedStory(p.id, "2026-2");
+    const later = await seedStory(p.id, "2026-4");
+    // Past the few months of schedule the server calculates ahead.
+    const farOff = await seedStory(p.id, "2027-20");
+    const unscheduled = await seedStory(p.id, null);
+    await api.story.update({
+      id: later.id,
+      assigneeIds: [testSession.user.id],
+    });
+    const ids = async (input: Parameters<typeof api.story.list>[0]) =>
+      (await api.story.list(input)).map((story) => story.id).sort();
+
+    expect(await ids({ projectId: p.id, sprintScope: "current" })).toEqual([
+      current.id,
+    ]);
+    expect(await ids({ projectId: p.id, sprintScope: "upcoming" })).toEqual(
+      [current.id, later.id, farOff.id].sort(),
+    );
+    expect(await ids({ projectId: p.id, sprintScope: "none" })).toEqual([
+      unscheduled.id,
+    ]);
+    expect(await ids({ projectId: p.id, assigneeId: "me" })).toEqual([
+      later.id,
+    ]);
+  });
+
+  it("filters by sprint scope before the first sprint starts", async () => {
+    vi.setSystemTime(date("2026-03-01"));
+    const p = await project();
+    const planned = await seedStory(p.id, "2026-1");
+    const ids = async (input: Parameters<typeof api.story.list>[0]) =>
+      (await api.story.list(input)).map((story) => story.id);
+
+    // No sprint is running yet and none has ended.
+    expect(await ids({ projectId: p.id, sprintScope: "current" })).toEqual([]);
+    expect(await ids({ projectId: p.id, sprintScope: "upcoming" })).toEqual([
+      planned.id,
+    ]);
+  });
+
   const projectRequests: Record<
     string,
     (projectId: string, storyId: string) => Promise<unknown>
   > = {
     "story.update": (_projectId, id) =>
       api.story.update({ id, name: "Updated" }),
-    "story.delete": (_projectId, id) => api.story.delete({ id }),
+    "story.close": (_projectId, id) =>
+      api.story.close({ id, reason: "completed" }),
     "project.getById": (projectId) => api.project.getById({ projectId }),
     "project.list": () => api.project.list(),
     "project.update": (projectId) =>
@@ -616,7 +693,7 @@ describe("sprint API and blocking middleware", () => {
     }
   });
 
-  it.each(["getById", "update", "delete"] as const)(
+  it.each(["getById", "update", "close", "reopen"] as const)(
     "handles a concurrent deletion before story.%s acquires the lock",
     async (method) => {
       const p = await project();
@@ -627,7 +704,11 @@ describe("sprint API and blocking middleware", () => {
       const request =
         method === "update"
           ? api.story.update({ id: story.id, name: "Deleted" })
-          : api.story[method]({ id: story.id });
+          : method === "close"
+            ? api.story.close({ id: story.id, reason: "not_planned" })
+            : method === "reopen"
+              ? api.story.reopen({ id: story.id })
+              : api.story.getById({ id: story.id });
       // The uncommitted deletion is still visible to the initial project lookup.
       const outcome = expect(request).rejects.toMatchObject({
         code: "NOT_FOUND",

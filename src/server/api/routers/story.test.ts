@@ -427,19 +427,21 @@ describe("storyRouter", () => {
     });
   });
 
-  describe("delete", () => {
+  describe("close and reopen", () => {
     it("rejects unauthenticated callers", async () => {
       await expect(
-        createTestCaller(null).story.delete({
+        createTestCaller(null).story.close({
           id: "00000000-0000-0000-0000-000000000000",
+          reason: "completed",
         }),
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     });
 
     it("throws NOT_FOUND when the story does not exist", async () => {
       await expect(
-        createTestCaller().story.delete({
+        createTestCaller().story.close({
           id: "00000000-0000-0000-0000-000000000000",
+          reason: "completed",
         }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
@@ -459,42 +461,39 @@ describe("storyRouter", () => {
         .returning();
 
       await expect(
-        createTestCaller().story.delete({ id: story!.id }),
+        createTestCaller().story.close({ id: story!.id, reason: "completed" }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 
-    it("deletes the story and cascades to assignees", async () => {
+    it("closes an issue without changing its status and hides it from lists", async () => {
       const project = await setupProject();
-      await db.insert(user).values({
-        id: "user-d",
-        name: "D",
-        email: "d@example.com",
-        emailVerified: true,
-      });
-      await db.insert(projectMembers).values({
-        projectId: project.id,
-        userId: "user-d",
-        role: "member",
-      });
-
       const story = await createTestCaller().story.create({
         projectId: project.id,
-        name: "Delete Me",
-        assigneeIds: ["user-d"],
+        name: "Won't do",
+        column: "todo",
       });
 
-      const result = await createTestCaller().story.delete({ id: story.id });
-      expect(result.success).toBe(true);
-
-      const stillThere = await db.query.stories.findFirst({
-        where: (s, { eq }) => eq(s.id, story.id),
+      const closed = await createTestCaller().story.close({
+        id: story.id,
+        reason: "not_planned",
       });
-      expect(stillThere).toBeUndefined();
-
-      const assignees = await db.query.storyAssignees.findMany({
-        where: (sa, { eq }) => eq(sa.storyId, story.id),
+      expect(closed).toMatchObject({
+        column: "todo",
+        closeReason: "not_planned",
       });
-      expect(assignees).toHaveLength(0);
+      expect(closed.closedAt).toBeInstanceOf(Date);
+
+      const list = createTestCaller().story.list;
+      await expect(list({ projectId: project.id })).resolves.toEqual([]);
+      await expect(
+        list({ projectId: project.id, includeClosed: true }),
+      ).resolves.toMatchObject([{ id: story.id }]);
+
+      const reopened = await createTestCaller().story.reopen({ id: story.id });
+      expect(reopened).toMatchObject({ closedAt: null, closeReason: null });
+      await expect(list({ projectId: project.id })).resolves.toMatchObject([
+        { id: story.id },
+      ]);
     });
   });
 

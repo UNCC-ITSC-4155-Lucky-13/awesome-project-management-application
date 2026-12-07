@@ -5,42 +5,11 @@ import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import type { db } from "@/server/db";
 import { projectMembers, views } from "@/server/db/schema";
+import { ACCEPTED_VIEW_ICON_KEYS } from "@/lib/view-icons";
 
 type Database = typeof db;
 
-export const SUPPORTED_VIEW_ICONS = [
-  "layout-dashboard",
-  "board",
-  "users",
-  "user",
-  "person",
-  "calendar",
-  "calendar-days",
-  "bar-chart",
-  "bar-chart-3",
-  "table",
-  "list",
-  "kanban",
-  "columns",
-  "grid",
-  "check-square",
-  "clock",
-  "tag",
-  "bookmark",
-  "settings",
-  "folder",
-  // PascalCase variants for icon components
-  "LayoutDashboard",
-  "LayoutDashboardIcon",
-  "Users",
-  "UsersIcon",
-  "CalendarDays",
-  "CalendarDaysIcon",
-  "BarChart3",
-  "BarChart3Icon",
-] as const;
-
-export const viewIconSchema = z.enum(SUPPORTED_VIEW_ICONS);
+export const viewIconSchema = z.enum(ACCEPTED_VIEW_ICON_KEYS);
 export type ViewIcon = z.infer<typeof viewIconSchema>;
 
 export const viewIssueFieldSchema = z.enum(["status", "assignee", "sprint"]);
@@ -64,6 +33,7 @@ export type ViewSort = z.infer<typeof viewSortSchema>;
 
 export const viewFiltersSchema = z.object({
   sprintNumber: z.string().nullable().optional(),
+  sprintScope: z.enum(["current", "upcoming", "none"]).nullable().optional(),
   assigneeId: z.string().nullable().optional(),
   column: z.string().nullable().optional(),
   status: z.string().nullable().optional(),
