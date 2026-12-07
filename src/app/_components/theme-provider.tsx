@@ -30,7 +30,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("system");
 
   useEffect(() => {
-    if (previousUserId.current !== userId) {
+    // Clear the old account's theme on sign-out or account switch. Skip the
+    // first sign-in: removing the query then would orphan its in-flight
+    // request and leave every reader waiting forever.
+    if (
+      previousUserId.current !== undefined &&
+      previousUserId.current !== userId
+    ) {
       queryClient.removeQueries({
         predicate: (query) =>
           query.queryKey.some(
@@ -40,9 +46,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
               key[1] === "getPreferences",
           ),
       });
-      previousUserId.current = userId;
       setTheme("system");
     }
+    previousUserId.current = userId;
   }, [queryClient, userId]);
 
   useEffect(() => {
