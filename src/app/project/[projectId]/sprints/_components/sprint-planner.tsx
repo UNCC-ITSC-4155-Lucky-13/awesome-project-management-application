@@ -13,6 +13,9 @@ import { StatusIcon } from "@/app/_components/status-icon";
 import { Typography } from "@/app/_components/typography";
 import { useUpdateIssue } from "@/app/_components/use-update-issue";
 import { ViewRenderer } from "@/app/_components/view-renderer";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { applyBacklogFilter, useBacklogFilter } from "./backlog-filter";
+import { UnscheduledIssues } from "./unscheduled-issues";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -57,30 +60,38 @@ const formatDate = (date: Date) =>
 
 const sprintElementId = (sprintNumber: string) => `sprint-${sprintNumber}`;
 
+/** Top bar height plus a gap, in px. */
+const SCROLL_OFFSET = 64;
+
 function scrollToSprint(sprintNumber: string, behavior: ScrollBehavior) {
-  document
-    .getElementById(sprintElementId(sprintNumber))
-    ?.scrollIntoView({ block: "start", behavior });
+  const section = document.getElementById(sprintElementId(sprintNumber));
+  if (!section) return;
+  // On narrow screens the unscheduled issues are pinned above the sprints.
+  const pinned = document
+    .querySelector("[data-pinned-unscheduled]")
+    ?.getBoundingClientRect().height;
+  section.style.scrollMarginTop = `${SCROLL_OFFSET + (pinned ?? 0)}px`;
+  section.scrollIntoView({ block: "start", behavior });
 }
 
-/** Calls `onVisible` whenever the returned element scrolls into view. */
-function useSentinel(onVisible: () => void, enabled: boolean) {
+/** Tracks whether the returned element is near the viewport. */
+function useNearViewport(enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  const callback = useRef(onVisible);
-  callback.current = onVisible;
+  const [near, setNear] = useState(false);
   useEffect(() => {
     const element = ref.current;
     if (!element || !enabled) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) callback.current();
+        const entry = entries[entries.length - 1];
+        if (entry) setNear(entry.isIntersecting);
       },
       { rootMargin: "400px 0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
   }, [enabled]);
-  return ref;
+  return [ref, near] as const;
 }
 
 function SprintSection({
@@ -111,7 +122,7 @@ function SprintSection({
     <section
       id={sprintElementId(sprint.sprintNumber)}
       aria-labelledby={`${sprintElementId(sprint.sprintNumber)}-title`}
-      className={cn("w-max scroll-mt-16 space-y-3", past && "opacity-70")}
+      className={cn("w-max space-y-3", past && "opacity-70")}
     >
       <header className="sticky left-0 flex w-fit flex-wrap items-baseline gap-x-3 gap-y-1">
         <Typography
@@ -132,10 +143,21 @@ function SprintSection({
         </Typography>
       </header>
       <div className="flex gap-3">
+        {past && issues.length === 0 && (
+          <Typography variant="caption" className="sticky left-0">
+            No issues in this sprint.
+          </Typography>
+        )}
         {ISSUE_STATUSES.map((status) => {
           const columnIssues = issues.filter(
             (issue) => issue.column === status.key,
           );
+          // Backlog means "no sprint", so a sprint only shows that column
+          // while something in it still has that status. Ended sprints only
+          // show the columns that hold issues.
+          if (columnIssues.length === 0 && (past || status.key === "backlog")) {
+            return null;
+          }
           return (
             <BoardColumn
               key={status.key}
@@ -193,7 +215,12 @@ export function SprintPlanner() {
   });
   const members = membersQuery.data ?? [];
   const issues = issuesQuery.data ?? [];
-  const backlog = issues.filter((issue) => issue.sprintNumber === null);
+  const wide = useMediaQuery("(min-width: 64rem)");
+  const [backlogFilter, setBacklogFilter] = useBacklogFilter(projectId);
+  const backlog = applyBacklogFilter(
+    issues.filter((issue) => issue.sprintNumber === null),
+    backlogFilter,
+  );
   const currentSprintNumber = currentQuery.data?.sprintNumber;
   const hasMorePast =
     range.pastCount < MAX_WINDOW &&
@@ -269,8 +296,17 @@ export function SprintPlanner() {
           },
     );
   };
-  const topSentinel = useSentinel(() => loadMore("past"), ready);
-  const bottomSentinel = useSentinel(() => loadMore("future"), ready);
+  const [topSentinel, nearTop] = useNearViewport(ready);
+  const [bottomSentinel, nearBottom] = useNearViewport(ready);
+  // Keep loading while an end stays in view. Checking again after each fetch
+  // matters: reaching the end mid-fetch fires no new intersection event.
+  const fetching = sprintsQuery.isFetching;
+  useEffect(() => {
+    if (nearBottom && !fetching) loadMore("future");
+    if (nearTop && !fetching) loadMore("past");
+    // loadMore only reads state that these dependencies already cover.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearBottom, nearTop, fetching, ready]);
 
   const moveIssue = (
     issueId: string,
@@ -355,36 +391,26 @@ export function SprintPlanner() {
         </Popover>
       </PageActions>
 
-      <div className="flex flex-col items-start gap-6 lg:flex-row">
-        <div className="shrink-0 rounded-xl lg:sticky lg:top-16 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto">
-          <BoardColumn
-            title="Backlog"
-            icon={<StatusIcon status="backlog" />}
-            count={backlog.length}
-            onDropIssue={(issueId) =>
-              moveIssue(issueId, { sprintNumber: null })
-            }
-            footer={<QuickAddIssue projectId={projectId} />}
-          >
-            {backlog.map((issue) => (
-              <IssueCard
-                key={issue.id}
-                issue={issue}
-                members={members}
-                draggable
-                showSprint={false}
-                pending={pendingIssueId === issue.id}
-              />
-            ))}
-          </BoardColumn>
-        </div>
+      <div className="flex flex-col items-start lg:flex-row lg:gap-6">
+        <UnscheduledIssues
+          layout={wide ? "column" : "bar"}
+          projectId={projectId}
+          issues={backlog}
+          members={members}
+          filter={backlogFilter}
+          onFilterChange={setBacklogFilter}
+          pendingIssueId={pendingIssueId}
+          onDropIssue={(issueId) => moveIssue(issueId, { sprintNumber: null })}
+        />
 
-        <div className="-mr-4 w-full min-w-0 flex-1 overflow-x-auto pr-4 pb-6 md:-mr-6 md:pr-6">
+        <div className="-mr-4 w-full min-w-0 flex-1 overflow-x-auto pb-6 md:-mr-6">
           <div ref={topSentinel} aria-hidden className="h-px" />
           {sprintsQuery.isFetching && range.pastCount > 3 && (
             <Skeleton className="mb-6 h-7 w-64" />
           )}
-          <div className="space-y-10">
+          {/* Padding on the content, so the right end keeps a gap when
+              scrolled all the way. */}
+          <div className="w-max min-w-full space-y-10 pr-4 md:pr-6">
             {sprints.map((sprint) => (
               <SprintSection
                 key={sprint.sprintNumber}

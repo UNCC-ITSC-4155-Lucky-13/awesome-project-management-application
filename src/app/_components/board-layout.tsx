@@ -29,28 +29,33 @@ export function BoardLayout({
   count: (columnKey: string, rowKey?: string) => number;
   renderCell: (columnKey: string, rowKey?: string) => ReactNode;
   renderFooter?: (columnKey: string, rowKey?: string) => ReactNode;
-  onDropIssue: (issueId: string, columnKey: string, rowKey?: string) => void;
+  onDropIssue: (
+    issueId: string,
+    columnKey: string,
+    rowKey: string | undefined,
+    source: string | undefined,
+  ) => void;
   className?: string;
 }) {
   return (
     <div
       role="region"
       aria-label="Board"
-      // Bleed to the page edges so the last column can scroll clear of them.
-      className={cn(
-        "-mx-4 overflow-x-auto px-4 pb-6 md:-mx-6 md:px-6",
-        className,
-      )}
+      // Bleed to the page edges. The content carries the page padding so the
+      // first and last columns keep a gap from the edges at either end.
+      className={cn("-mx-4 overflow-x-auto pb-6 md:-mx-6", className)}
     >
       {!rows?.length ? (
-        <div className="flex w-max items-start gap-3">
+        <div className="flex w-max items-start gap-3 px-4 md:px-6">
           {columns.map((column) => (
             <BoardColumn
               key={column.key}
               title={column.label}
               icon={column.icon}
               count={count(column.key)}
-              onDropIssue={(issueId) => onDropIssue(issueId, column.key)}
+              onDropIssue={(issueId, source) =>
+                onDropIssue(issueId, column.key, undefined, source)
+              }
               footer={renderFooter?.(column.key)}
             >
               {renderCell(column.key)}
@@ -58,7 +63,7 @@ export function BoardLayout({
           ))}
         </div>
       ) : (
-        <div className="flex w-max flex-col gap-4">
+        <div className="flex w-max flex-col gap-4 px-4 md:px-6">
           <div className="bg-background sticky top-0 z-10 flex gap-3">
             {columns.map((column) => (
               <div
@@ -78,7 +83,7 @@ export function BoardLayout({
           </div>
           {rows.map((row) => (
             <section key={row.key} className="flex flex-col gap-2">
-              <h3 className="sticky left-0 flex w-fit items-center gap-2 px-1 text-sm font-medium">
+              <h3 className="sticky left-4 flex w-fit items-center gap-2 px-1 text-sm font-medium md:left-6">
                 {row.icon}
                 {row.label}
                 <span className="text-muted-foreground tabular-nums">
@@ -93,8 +98,8 @@ export function BoardLayout({
                   <IssueDropZone
                     key={column.key}
                     aria-label={`${typeof row.label === "string" ? row.label : ""} ${typeof column.label === "string" ? column.label : ""}`.trim()}
-                    onDropIssue={(issueId) =>
-                      onDropIssue(issueId, column.key, row.key)
+                    onDropIssue={(issueId, source) =>
+                      onDropIssue(issueId, column.key, row.key, source)
                     }
                     className={cn(
                       BOARD_COLUMN_WIDTH,

@@ -14,7 +14,7 @@ import {
   useUpdateIssue,
   type IssueChanges,
 } from "@/app/_components/use-update-issue";
-import { AvatarStack } from "@/app/_components/user-avatar";
+import { UserAvatar } from "@/app/_components/user-avatar";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -86,71 +86,97 @@ function CreateIssueDialog({
   );
 }
 
-const assigneeKey = (story: Story) =>
-  story.assignees.length === 0
-    ? NO_ASSIGNEE
-    : story.assignees
-        .map((assignee) => assignee.userId)
-        .sort()
-        .join(",");
-
-function dimensionKey(story: Story, field: ViewIssueField) {
-  if (field === "assignee") return assigneeKey(story);
-  if (field === "sprint") return story.sprintNumber ?? NO_SPRINT;
-  return story.column;
+/** Whether a story belongs in the group `key` of `field`. */
+function inGroup(story: Story, field: ViewIssueField, key: string) {
+  if (field === "assignee") {
+    return key === NO_ASSIGNEE
+      ? story.assignees.length === 0
+      : story.assignees.some((assignee) => assignee.userId === key);
+  }
+  if (field === "sprint") return (story.sprintNumber ?? NO_SPRINT) === key;
+  return story.column === key;
 }
 
-/** What dropping an issue into a group of this field changes. */
-function changesForGroup(field: ViewIssueField, key: string): IssueChanges {
+/**
+ * What dropping an issue into group `to` changes. Moving between people swaps
+ * the person it came from for the one it was dropped on.
+ */
+function changesForGroup(
+  story: Story,
+  field: ViewIssueField,
+  to: string,
+  from: string | undefined,
+): IssueChanges {
   if (field === "assignee") {
-    return { assigneeIds: key === NO_ASSIGNEE ? [] : key.split(",") };
+    if (to === from) return {};
+    if (to === NO_ASSIGNEE) return { assigneeIds: [] };
+    const kept = story.assignees
+      .map((assignee) => assignee.userId)
+      .filter((id) => id !== from && id !== to);
+    return { assigneeIds: [...kept, to] };
   }
   if (field === "sprint") {
-    return { sprintNumber: key === NO_SPRINT ? null : key };
+    return { sprintNumber: to === NO_SPRINT ? null : to };
   }
-  return { column: key };
+  return { column: to };
 }
 
-/** Column or row headings for every group the stories fall into. */
-function groupsFor(stories: Story[], field: ViewIssueField) {
-  const groups = new Map<
-    string,
-    { key: string; label: string; icon?: React.ReactNode }
-  >();
-  for (const story of stories) {
-    const key = dimensionKey(story, field);
-    if (groups.has(key)) continue;
-    if (field === "assignee") {
-      const users = [...story.assignees]
-        .sort((a, b) => a.userId.localeCompare(b.userId))
-        .map((assignee) => assignee.user);
-      groups.set(key, {
-        key,
-        label: users.length
-          ? users.map((user) => user.name).join(", ")
-          : "No assignee",
-        icon: users.length ? <AvatarStack users={users} /> : undefined,
-      });
-    } else if (field === "sprint") {
-      groups.set(key, {
-        key,
-        label:
-          key === NO_SPRINT ? "No sprint" : (formatSprintLabel(key) ?? key),
-      });
-    } else {
-      groups.set(key, {
+type Group = { key: string; label: string; icon?: React.ReactNode };
+
+/** Column or row headings for a field. "By person" lists every member. */
+function groupsFor(
+  stories: Story[],
+  field: ViewIssueField,
+  members: Member[],
+): Group[] {
+  if (field === "assignee") {
+    const people = [...members]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((member) => ({
+        key: member.userId,
+        label: member.name,
+        icon: <UserAvatar user={member} />,
+      }));
+    return [...people, { key: NO_ASSIGNEE, label: "No assignee" }];
+  }
+  if (field === "status") {
+    const used = new Set(stories.map((story) => story.column));
+    return [
+      ...ISSUE_STATUS_KEYS,
+      ...[...used].filter((key) => !ISSUE_STATUS_KEYS.includes(key)),
+    ]
+      .filter((key) => used.has(key))
+      .map((key) => ({
         key,
         label: statusLabel(key),
         icon: <StatusIcon status={key} />,
-      });
-    }
+      }));
   }
-  const last = (key: string) => key === NO_ASSIGNEE || key === NO_SPRINT;
-  return [...groups.values()].sort((a, b) =>
-    last(a.key) !== last(b.key)
-      ? Number(last(a.key)) - Number(last(b.key))
-      : a.key.localeCompare(b.key, undefined, { numeric: true }),
+  const keys = [
+    ...new Set(stories.map((story) => story.sprintNumber ?? NO_SPRINT)),
+  ].sort((a, b) =>
+    a === NO_SPRINT || b === NO_SPRINT
+      ? Number(a === NO_SPRINT) - Number(b === NO_SPRINT)
+      : a.localeCompare(b, undefined, { numeric: true }),
   );
+  return keys.map((key) => ({
+    key,
+    label: key === NO_SPRINT ? "No sprint" : (formatSprintLabel(key) ?? key),
+  }));
+}
+
+/** Identifies a board cell, for `IssueCard`'s `dragSource`. */
+const cellId = (columnKey: string, rowKey?: string) =>
+  JSON.stringify([columnKey, rowKey ?? null]);
+
+function parseCellId(id: string | undefined) {
+  if (!id) return undefined;
+  try {
+    const [column, row] = JSON.parse(id) as [string, string | null];
+    return { column, row: row ?? undefined };
+  } catch {
+    return undefined;
+  }
 }
 
 export function ViewRenderer({
@@ -220,12 +246,12 @@ export function ViewRenderer({
             label: statusLabel(key),
             icon: <StatusIcon status={key} />,
           }))
-        : groupsFor(stories, grouping),
-    [configuredColumns, grouping, stories],
+        : groupsFor(stories, grouping, members),
+    [configuredColumns, grouping, stories, members],
   );
   const rows = useMemo(
-    () => (rowSplit ? groupsFor(stories, rowSplit) : undefined),
-    [rowSplit, stories],
+    () => (rowSplit ? groupsFor(stories, rowSplit, members) : undefined),
+    [rowSplit, stories, members],
   );
 
   const statusOptions =
@@ -274,20 +300,27 @@ export function ViewRenderer({
   const cellStories = (columnKey: string, rowKey?: string) =>
     stories.filter(
       (story) =>
-        dimensionKey(story, grouping) === columnKey &&
+        inGroup(story, grouping, columnKey) &&
         (rowKey === undefined ||
-          (rowSplit != null && dimensionKey(story, rowSplit) === rowKey)),
+          (rowSplit != null && inGroup(story, rowSplit, rowKey))),
     );
 
-  const dropIssue = (issueId: string, columnKey: string, rowKey?: string) => {
+  const dropIssue = (
+    issueId: string,
+    columnKey: string,
+    rowKey: string | undefined,
+    source: string | undefined,
+  ) => {
     const story = stories.find((item) => item.id === issueId);
     if (!story) return;
-    updateIssue(story, {
-      ...changesForGroup(grouping, columnKey),
+    const from = parseCellId(source);
+    const changes = {
+      ...changesForGroup(story, grouping, columnKey, from?.column),
       ...(rowSplit && rowKey !== undefined
-        ? changesForGroup(rowSplit, rowKey)
+        ? changesForGroup(story, rowSplit, rowKey, from?.row)
         : {}),
-    });
+    };
+    if (Object.keys(changes).length > 0) updateIssue(story, changes);
   };
 
   const newIssueButton = (
@@ -351,6 +384,7 @@ export function ViewRenderer({
               issue={story}
               members={members}
               draggable
+              dragSource={cellId(columnKey, rowKey)}
               showStatus={grouping !== "status" && rowSplit !== "status"}
               showSprint={grouping !== "sprint" && rowSplit !== "sprint"}
               pending={pendingIssueId === story.id}

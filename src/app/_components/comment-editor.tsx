@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useIsMac } from "@/app/_components/use-is-mac";
 import { Button } from "@/components/ui/button";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { BLANK_COMMENT_MESSAGE, normalizeCommentContent } from "@/lib/comments";
@@ -49,6 +51,7 @@ export function CommentEditor({
   // A ref, not state, so two quick clicks can't both pass the check before a
   // re-render disables the button.
   const submitting = useRef(false);
+  const isMac = useIsMac();
   const [draft, setDraft] = useState(initialValue);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -150,8 +153,19 @@ export function CommentEditor({
             Cancel
           </Button>
         )}
-        <span className="text-muted-foreground hidden text-xs sm:inline">
-          Ctrl/⌘ + Enter to submit{onCancel ? ", Esc to cancel" : ""}
+        <span className="text-muted-foreground hidden items-center gap-1.5 text-xs sm:inline-flex">
+          <KbdGroup>
+            <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>
+            <Kbd>Enter</Kbd>
+          </KbdGroup>
+          to submit
+          {onCancel && (
+            <>
+              <span aria-hidden>·</span>
+              <Kbd>Esc</Kbd>
+              to cancel
+            </>
+          )}
         </span>
       </div>
       {/* Always mounted so screen readers announce errors when they appear. */}

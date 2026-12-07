@@ -24,7 +24,8 @@ const sameMembers = (a: string[], b: string[]) =>
 /**
  * Shared issue mutation for drag and drop and quick edits. It sends only the
  * fields that change, blocks moves into ended sprints before calling the
- * server, refreshes issue and sprint queries, and toasts server errors.
+ * server, moves the card right away (dimmed until saved), then refreshes
+ * issue and sprint queries and toasts server errors.
  *
  * Pass the project's sprints (from `sprint.listSprints`) so drops onto an ended
  * sprint are caught locally.
@@ -38,6 +39,45 @@ export function useUpdateIssue({
 }) {
   const utils = api.useUtils();
   const mutation = api.story.update.useMutation({
+    // Show the change on every board now so the card dims where it landed.
+    onMutate: async ({ id, ...changes }) => {
+      await utils.story.list.cancel({ projectId });
+      const members = utils.member.list.getData({ projectId }) ?? [];
+      const apply = (story: Story): Story => {
+        if (story.id !== id) return story;
+        const next = { ...story };
+        if (changes.column !== undefined) next.column = changes.column;
+        if (changes.sprintNumber !== undefined) {
+          next.sprintNumber = changes.sprintNumber;
+        }
+        if (changes.assigneeIds) {
+          next.assignees = changes.assigneeIds.flatMap((userId) => {
+            const existing = story.assignees.find(
+              (assignee) => assignee.userId === userId,
+            );
+            if (existing) return [existing];
+            const member = members.find((item) => item.userId === userId);
+            return member
+              ? [
+                  {
+                    storyId: id,
+                    userId,
+                    user: {
+                      id: userId,
+                      name: member.name,
+                      image: member.image,
+                    },
+                  },
+                ]
+              : [];
+          });
+        }
+        return next;
+      };
+      utils.story.list.setQueriesData({ projectId }, {}, (stories) =>
+        stories?.map(apply),
+      );
+    },
     onError: (error) => {
       toast.add({
         type: "error",

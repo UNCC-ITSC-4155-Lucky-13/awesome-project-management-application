@@ -45,7 +45,7 @@ export function SelectField({
         <SelectTrigger id={id} className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent alignItemWithTrigger={false}>
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
               {option.label}

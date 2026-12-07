@@ -353,7 +353,7 @@ describe("sprint API and blocking middleware", () => {
     expect(await api.story.list({ projectId: p.id })).toEqual(first);
   });
 
-  it("records each rollover, flags the issue and lists it in metrics", async () => {
+  it("records each rollover and flags the issue", async () => {
     const p = await project();
     const overdue = await seedStory(p.id, "2026-1");
     const closed = await seedStory(p.id, "2026-1");
@@ -371,11 +371,6 @@ describe("sprint API and blocking middleware", () => {
       sprintNumber: "2026-1",
     });
 
-    await expect(
-      api.metrics.rollovers({ projectId: p.id }),
-    ).resolves.toMatchObject([
-      { storyId: overdue.id, fromSprint: "2026-1", toSprint: "2026-2" },
-    ]);
     await expect(api.story.getById({ id: overdue.id })).resolves.toMatchObject({
       rollovers: [{ fromSprint: "2026-1", toSprint: "2026-2" }],
     });

@@ -43,6 +43,8 @@ type IssueCardProps = {
   members?: PickerMember[];
   /** Shows the drag handle and lets the card be dropped on an IssueDropZone. */
   draggable?: boolean;
+  /** Which group the card sits in, passed to the drop zone it lands on. */
+  dragSource?: string;
   /** Dims the card while a move for it is saving. */
   pending?: boolean;
   /** Hide the status when the column already shows it. */
@@ -59,6 +61,7 @@ export function IssueCard({
   issue,
   members,
   draggable = false,
+  dragSource,
   pending = false,
   showStatus = true,
   showSprint = true,
@@ -98,7 +101,7 @@ export function IssueCard({
       onDragStart={
         draggable
           ? (event) => {
-              setIssueDragData(event.dataTransfer, issue.id);
+              setIssueDragData(event.dataTransfer, issue.id, dragSource);
               // Dim after the browser captures the drag image.
               requestAnimationFrame(() => setDragging(true));
             }
@@ -106,7 +109,7 @@ export function IssueCard({
       }
       onDragEnd={draggable ? () => setDragging(false) : undefined}
       className={cn(
-        "group/card bg-card text-card-foreground hover:border-foreground/20 relative w-full rounded-lg border p-3 shadow-xs transition-colors",
+        "group/card bg-card text-card-foreground hover:border-foreground/20 relative isolate w-full rounded-lg border p-3 shadow-xs transition-colors",
         draggable && "cursor-grab active:cursor-grabbing",
         (dragging || pending) && "opacity-50",
         className,
@@ -125,11 +128,10 @@ export function IssueCard({
         />
       )}
       <div className="pointer-events-none relative z-10 flex flex-col gap-1.5">
-        {(showStatus || Boolean(sprintLabel) || issue.rolloverCount > 0) && (
+        {(showStatus || Boolean(sprintLabel)) && (
           <div className="text-muted-foreground flex min-h-5 items-center gap-2 text-xs">
             {showStatus && <StatusLabel status={issue.column} />}
             {sprintLabel && <span className="truncate">{sprintLabel}</span>}
-            <RolloverFlag count={issue.rolloverCount} className="ml-auto" />
           </div>
         )}
         <h3 className="line-clamp-2 text-sm font-medium break-words">
@@ -149,6 +151,7 @@ export function IssueCard({
             <span className="flex">{assigneeSummary}</span>
           )}
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
+            <RolloverFlag count={issue.rolloverCount} />
             {issue.storyPoints !== null && (
               <Badge variant="secondary" className="tabular-nums">
                 {issue.storyPoints} pts

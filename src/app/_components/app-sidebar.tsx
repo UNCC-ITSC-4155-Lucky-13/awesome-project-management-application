@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDaysIcon,
   ChartColumnIcon,
@@ -57,8 +57,9 @@ import {
 } from "@/components/ui/tooltip";
 import { type ViewIconKey } from "@/lib/view-icons";
 import { api, type RouterOutputs } from "@/trpc/react";
-import { NavUser } from "./nav-user";
-import { ProjectSwitcher } from "./project-switcher";
+import { NavUser } from "@/app/_components/nav-user";
+import { ProjectSwitcher } from "@/app/_components/project-switcher";
+import { LAST_PROJECT_COOKIE } from "@/lib/project-navigation";
 
 type View = RouterOutputs["view"]["list"][number];
 type Scope = "personal" | "workspace";
@@ -123,6 +124,7 @@ function ViewLink({
               <SidebarMenuAction
                 showOnHover
                 aria-label={`${view.name} options`}
+                className="hover:bg-sidebar-foreground/10 top-1 right-1 size-6"
               />
             }
           >
@@ -158,7 +160,13 @@ function AddViewButton({
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<SidebarGroupAction aria-label={label} onClick={onClick} />}
+        render={
+          <SidebarGroupAction
+            aria-label={label}
+            onClick={onClick}
+            className="top-3 right-2 size-6"
+          />
+        }
       >
         <PlusIcon />
       </TooltipTrigger>
@@ -167,10 +175,14 @@ function AddViewButton({
   );
 }
 
-export function AppSidebar() {
+export function AppSidebar({ projectId }: { projectId: string }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { projectId } = useParams<{ projectId: string }>();
+
+  // Pages outside a project, like Preferences, show the last project's sidebar.
+  useEffect(() => {
+    document.cookie = `${LAST_PROJECT_COOKIE}=${encodeURIComponent(projectId)}; path=/; max-age=31536000; samesite=lax`;
+  }, [projectId]);
   const projectPath = `/project/${encodeURIComponent(projectId)}`;
   const { setOpenMobile } = useSidebar();
   const closeMobile = () => setOpenMobile(false);
@@ -252,7 +264,7 @@ export function AppSidebar() {
                 />
               )}
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu className="gap-0.5">
                   {workspaceViews.map((view) => {
                     const href = `${projectPath}/views/${view.id}`;
                     return (
@@ -277,7 +289,7 @@ export function AppSidebar() {
                 onClick={() => openCreate("personal")}
               />
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu className="gap-0.5">
                   {myViews.map((view) => {
                     const href = `${projectPath}/views/${view.id}`;
                     return (
@@ -309,7 +321,7 @@ export function AppSidebar() {
             <SidebarGroup>
               <SidebarGroupLabel>Planning</SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu className="gap-0.5">
                   <NavLink
                     href={`${projectPath}/sprints`}
                     title="Sprints"
@@ -331,7 +343,7 @@ export function AppSidebar() {
             <SidebarGroup>
               <SidebarGroupLabel>Project</SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu className="gap-0.5">
                   <NavLink
                     href={`${projectPath}/settings/members`}
                     title="Members"

@@ -251,8 +251,15 @@ function IssueDescription({ issue }: { issue: Issue }) {
 
 function StoryPoints({ issue }: { issue: Issue }) {
   const { save, pending } = useSaveIssue(issue);
-  const [value, setValue] = useState(issue.storyPoints?.toString() ?? "");
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
   const [error, setError] = useState<string>();
+
+  const startEditing = () => {
+    setValue(issue.storyPoints?.toString() ?? "");
+    setError(undefined);
+    setEditing(true);
+  };
 
   const commit = async () => {
     const trimmed = value.trim();
@@ -265,18 +272,40 @@ function StoryPoints({ issue }: { issue: Issue }) {
       setError("Story points can't be negative.");
       return;
     }
-    if (points === issue.storyPoints) return;
+    if (points === issue.storyPoints) {
+      setEditing(false);
+      return;
+    }
     try {
       await save({ storyPoints: points });
+      setEditing(false);
     } catch (saveError) {
       setError(saveErrorMessage(saveError));
     }
   };
 
+  if (!editing) {
+    return (
+      <button
+        id="issue-points"
+        type="button"
+        className="hover:bg-muted/60 focus-visible:ring-ring -mx-1 w-[calc(100%+0.5rem)] cursor-text rounded-md px-1 py-1 text-left text-sm tabular-nums outline-none focus-visible:ring-2"
+        onClick={startEditing}
+      >
+        {issue.storyPoints === null ? (
+          <span className="text-muted-foreground">None</span>
+        ) : (
+          `${issue.storyPoints} ${issue.storyPoints === 1 ? "point" : "points"}`
+        )}
+      </button>
+    );
+  }
+
   return (
     <Field data-invalid={error ? true : undefined} className="gap-1">
       <Input
         id="issue-points"
+        autoFocus
         type="number"
         min={0}
         step={1}
@@ -292,7 +321,11 @@ function StoryPoints({ issue }: { issue: Issue }) {
         }}
         onBlur={() => void commit()}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Enter") void commit();
+          if (event.key === "Escape") {
+            setError(undefined);
+            setEditing(false);
+          }
         }}
       />
       <FieldError>{error}</FieldError>
@@ -500,7 +533,7 @@ function IssueSidebar({ issue }: { issue: Issue }) {
           <SelectTrigger id="issue-status" size="sm" className="w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent alignItemWithTrigger={false}>
             {statusItems.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
@@ -550,7 +583,7 @@ function IssueSidebar({ issue }: { issue: Issue }) {
           <SelectTrigger id="issue-sprint" size="sm" className="w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent alignItemWithTrigger={false}>
             {sprintItems.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
@@ -561,7 +594,7 @@ function IssueSidebar({ issue }: { issue: Issue }) {
       </Property>
 
       <Property label="Story points" htmlFor="issue-points">
-        <StoryPoints key={issue.storyPoints ?? "none"} issue={issue} />
+        <StoryPoints issue={issue} />
       </Property>
 
       <Separator />

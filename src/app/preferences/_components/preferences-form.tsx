@@ -25,18 +25,18 @@ const THEMES: {
   icon: typeof SunIcon;
 }[] = [
   {
+    value: "system",
+    label: "System",
+    description: "Match your device.",
+    icon: MonitorIcon,
+  },
+  {
     value: "light",
     label: "Light",
     description: "Always light.",
     icon: SunIcon,
   },
   { value: "dark", label: "Dark", description: "Always dark.", icon: MoonIcon },
-  {
-    value: "system",
-    label: "System",
-    description: "Match your device.",
-    icon: MonitorIcon,
-  },
 ];
 
 export function PreferencesForm() {
@@ -80,9 +80,14 @@ export function PreferencesForm() {
             {THEMES.map(({ value, label, description, icon: Icon }) => (
               <FieldLabel key={value} htmlFor={`theme-${value}`}>
                 <Field orientation="horizontal">
-                  <Icon aria-hidden className="text-muted-foreground size-4" />
                   <FieldContent>
-                    <FieldTitle>{label}</FieldTitle>
+                    <FieldTitle>
+                      <Icon
+                        aria-hidden
+                        className="text-muted-foreground size-4"
+                      />
+                      {label}
+                    </FieldTitle>
                     <FieldDescription>{description}</FieldDescription>
                   </FieldContent>
                   <RadioGroupItem value={value} id={`theme-${value}`} />

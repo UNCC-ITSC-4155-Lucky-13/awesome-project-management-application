@@ -16,6 +16,7 @@ export function BoardColumn({
   title,
   icon,
   count,
+  action,
   onDropIssue,
   children,
   footer,
@@ -24,7 +25,9 @@ export function BoardColumn({
   title: ReactNode;
   icon?: ReactNode;
   count?: number;
-  onDropIssue?: (issueId: string) => void;
+  /** Shown at the right of the header, such as a filter button. */
+  action?: ReactNode;
+  onDropIssue?: (issueId: string, source?: string) => void;
   children?: ReactNode;
   /** Rendered under the cards, such as an "Add issue" control. */
   footer?: ReactNode;
@@ -48,6 +51,7 @@ export function BoardColumn({
         {count !== undefined && (
           <span className="text-muted-foreground tabular-nums">{count}</span>
         )}
+        {action && <div className="-mr-1.5 ml-auto">{action}</div>}
       </header>
       {onDropIssue ? (
         <IssueDropZone

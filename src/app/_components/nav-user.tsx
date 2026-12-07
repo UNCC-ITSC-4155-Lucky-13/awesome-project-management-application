@@ -15,7 +15,7 @@ import { SidebarMenu, SidebarMenuItem } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
 import { authClient } from "@/server/better-auth/client";
 import { ChevronUpIcon, LogOutIcon, SettingsIcon } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 export function getUserInitials(name: string | null | undefined) {
@@ -42,7 +42,6 @@ export async function signOutAndRedirect(redirect: () => void) {
 }
 
 export function NavUser() {
-  const { projectId } = useParams<{ projectId?: string }>();
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -72,11 +71,7 @@ export function NavUser() {
   const displayName = user.name ?? user.email;
 
   const handlePreferences = () => {
-    router.push(
-      projectId
-        ? `/project/${encodeURIComponent(projectId)}/preferences`
-        : "/preferences",
-    );
+    router.push("/preferences");
   };
 
   const handleSignOut = async () => {
