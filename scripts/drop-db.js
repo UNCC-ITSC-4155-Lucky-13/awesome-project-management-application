@@ -11,7 +11,7 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const sql = postgres(databaseUrl, { max: 1 });
+const sql = postgres(databaseUrl, { max: 1, onnotice: () => null });
 
 try {
   await sql.unsafe("DROP SCHEMA IF EXISTS drizzle CASCADE");
