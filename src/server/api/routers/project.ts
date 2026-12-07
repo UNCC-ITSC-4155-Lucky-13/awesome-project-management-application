@@ -130,6 +130,7 @@ export const projectRouter = createTRPCRouter({
         input.settings,
         input.applyTo,
         ctx.now,
+        ctx.session.user.id,
       );
       await ctx.db
         .update(projects)

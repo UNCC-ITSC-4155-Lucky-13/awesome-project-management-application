@@ -13,6 +13,7 @@ const project: RouterOutputs["project"]["getById"] = {
   description: "Launch plan",
   sprintStartDate: new Date("2026-11-02T05:00:00Z"),
   sprintDuration: 2,
+  historyStartedAt: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: null,
   role: "owner",

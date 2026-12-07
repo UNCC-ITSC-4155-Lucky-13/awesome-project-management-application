@@ -164,6 +164,12 @@ export const projects = pgTable("project", (d) => ({
   sprintDuration: d.integer().default(2).notNull(),
   // Null disables sprints; a date enables them and anchors the sprint schedule.
   sprintStartDate: d.timestamp({ withTimezone: true }),
+  /**
+   * When issue history tracking began for a project created before it existed.
+   * Metrics before this instant are unavailable. Null means the project's full
+   * history is recorded.
+   */
+  historyStartedAt: d.timestamp({ withTimezone: true }),
   createdAt: d
     .timestamp({ withTimezone: true })
     .$defaultFn(() => new Date())
@@ -404,6 +410,65 @@ export const storiesRelations = relations(stories, ({ one, many }) => ({
   assignees: many(storyAssignees),
   comments: many(comments),
   rollovers: many(storyRollovers),
+  history: many(storyHistory),
+}));
+
+/** What caused a story history snapshot. */
+export const storyHistoryKind = pgEnum("story_history_kind", [
+  /** Recorded once for every existing issue when history tracking started. */
+  "baseline",
+  "created",
+  "updated",
+  "closed",
+  "reopened",
+  "rolled_over",
+  /** A schedule change removed the issue's sprint. */
+  "sprint_cleared",
+  /** A removed project member was unassigned. */
+  "unassigned",
+]);
+
+/**
+ * Append-only snapshots of the fields metrics depend on. Each row is the
+ * issue's state right after a change, so later edits never rewrite what a past
+ * sprint looked like. Rows are deleted only with their issue or project.
+ */
+export const storyHistory = pgTable(
+  "story_history",
+  (d) => ({
+    // Orders snapshots that share a timestamp.
+    id: d.integer().primaryKey().generatedAlwaysAsIdentity(),
+    storyId: d
+      .uuid()
+      .notNull()
+      .references(() => stories.id, { onDelete: "cascade" }),
+    projectId: d
+      .uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    kind: storyHistoryKind().notNull(),
+    actorId: d.text().references(() => user.id, { onDelete: "set null" }),
+    recordedAt: d
+      .timestamp({ withTimezone: true })
+      .$defaultFn(() => new Date())
+      .notNull(),
+    column: d.varchar({ length: 50 }).notNull(),
+    sprintNumber: d.varchar({ length: 8 }),
+    storyPoints: d.integer(),
+    assigneeIds: d.text().array().notNull(),
+    closeReason: issueCloseReason(),
+  }),
+  (t) => [
+    index("story_history_project_idx").on(t.projectId, t.recordedAt),
+    index("story_history_story_idx").on(t.storyId),
+  ],
+);
+
+export const storyHistoryRelations = relations(storyHistory, ({ one }) => ({
+  story: one(stories, {
+    fields: [storyHistory.storyId],
+    references: [stories.id],
+  }),
 }));
 
 /**
