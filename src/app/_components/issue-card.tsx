@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  CircleCheckIcon,
+  CircleSlashIcon,
   GripVerticalIcon,
   MessageSquareIcon,
   UserPlusIcon,
@@ -35,6 +37,7 @@ type IssueCardIssue = Pick<
   | "assignees"
   | "commentCount"
   | "rolloverCount"
+  | "closeReason"
 >;
 
 type IssueCardProps = {
@@ -52,6 +55,27 @@ type IssueCardProps = {
   showSprint?: boolean;
   className?: string;
 };
+
+/** How a Done issue was closed. */
+function CloseReason({ reason }: { reason: IssueCardIssue["closeReason"] }) {
+  if (reason === "not_planned") {
+    return (
+      <span className="flex items-center gap-1">
+        <CircleSlashIcon aria-hidden className="size-3.5" />
+        Not planned
+      </span>
+    );
+  }
+  if (reason === "completed") {
+    return (
+      <span className="flex items-center gap-1">
+        <CircleCheckIcon aria-hidden className="size-3.5 text-violet-500" />
+        Completed
+      </span>
+    );
+  }
+  return null;
+}
 
 /**
  * The issue card used on boards and the sprint planner. The card opens the
@@ -128,9 +152,10 @@ export function IssueCard({
         />
       )}
       <div className="pointer-events-none relative z-10 flex flex-col gap-1.5">
-        {(showStatus || Boolean(sprintLabel)) && (
+        {(showStatus || Boolean(sprintLabel) || issue.closeReason) && (
           <div className="text-muted-foreground flex min-h-5 items-center gap-2 text-xs">
             {showStatus && <StatusLabel status={issue.column} />}
+            <CloseReason reason={issue.closeReason} />
             {sprintLabel && <span className="truncate">{sprintLabel}</span>}
           </div>
         )}

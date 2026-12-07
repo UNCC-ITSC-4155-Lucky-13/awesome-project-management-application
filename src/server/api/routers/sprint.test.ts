@@ -365,10 +365,11 @@ describe("sprint API and blocking middleware", () => {
       sprintNumber: "2026-2",
       rolloverCount: 1,
     });
-    // Closed issues stay where they were and are not listed on boards.
-    expect(listed.some((s) => s.id === closed.id)).toBe(false);
-    expect(await readStory(closed.id)).toMatchObject({
+    // Closed issues are Done, so they stay in the sprint they were in.
+    expect(listed.find((s) => s.id === closed.id)).toMatchObject({
+      column: "done",
       sprintNumber: "2026-1",
+      rolloverCount: 0,
     });
     // Editing a closed issue doesn't roll it over either.
     await api.story.update({ id: closed.id, name: "Renamed" });

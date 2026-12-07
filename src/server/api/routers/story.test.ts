@@ -465,35 +465,149 @@ describe("storyRouter", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 
-    it("closes an issue without changing its status and hides it from lists", async () => {
+    it("closes an issue into Done and reopens it into Todo", async () => {
       const project = await setupProject();
       const story = await createTestCaller().story.create({
         projectId: project.id,
         name: "Won't do",
         column: "todo",
       });
+      vi.setSystemTime(new Date("2026-01-02T00:00:00Z"));
 
       const closed = await createTestCaller().story.close({
         id: story.id,
         reason: "not_planned",
       });
       expect(closed).toMatchObject({
-        column: "todo",
+        column: "done",
         closeReason: "not_planned",
+        closedAt: new Date("2026-01-02T00:00:00Z"),
+        lastMovedAt: new Date("2026-01-02T00:00:00Z"),
       });
-      expect(closed.closedAt).toBeInstanceOf(Date);
 
-      const list = createTestCaller().story.list;
-      await expect(list({ projectId: project.id })).resolves.toEqual([]);
-      await expect(
-        list({ projectId: project.id, includeClosed: true }),
-      ).resolves.toMatchObject([{ id: story.id }]);
-
+      vi.setSystemTime(new Date("2026-01-03T00:00:00Z"));
       const reopened = await createTestCaller().story.reopen({ id: story.id });
-      expect(reopened).toMatchObject({ closedAt: null, closeReason: null });
-      await expect(list({ projectId: project.id })).resolves.toMatchObject([
-        { id: story.id },
-      ]);
+      expect(reopened).toMatchObject({
+        column: "todo",
+        closedAt: null,
+        closeReason: null,
+        lastMovedAt: new Date("2026-01-03T00:00:00Z"),
+      });
+    });
+
+    it("changes the reason of a Done issue without moving it", async () => {
+      const project = await setupProject();
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Shipped",
+        column: "done",
+      });
+      expect(story).toMatchObject({ closeReason: "completed" });
+      expect(story.closedAt).toBeInstanceOf(Date);
+
+      vi.setSystemTime(new Date("2026-01-02T00:00:00Z"));
+      const closed = await createTestCaller().story.close({
+        id: story.id,
+        reason: "not_planned",
+      });
+      expect(closed).toMatchObject({
+        column: "done",
+        closeReason: "not_planned",
+        lastMovedAt: story.lastMovedAt,
+      });
+    });
+
+    it("closes and reopens when the status moves into or out of Done", async () => {
+      const project = await setupProject();
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Work",
+        column: "in_progress",
+      });
+
+      const done = await createTestCaller().story.update({
+        id: story.id,
+        column: "done",
+      });
+      expect(done).toMatchObject({ closeReason: "completed" });
+      expect(done.closedAt).toBeInstanceOf(Date);
+
+      // Editing a Done issue keeps it closed.
+      await expect(
+        createTestCaller().story.update({ id: story.id, storyPoints: 3 }),
+      ).resolves.toMatchObject({ closeReason: "completed" });
+
+      await expect(
+        createTestCaller().story.update({ id: story.id, column: "todo" }),
+      ).resolves.toMatchObject({ closedAt: null, closeReason: null });
+    });
+
+    it("moves an issue reopened in an ended sprint to the current one", async () => {
+      const project = await setupProject();
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Shipped too early",
+        column: "done",
+        sprintNumber: "2026-1",
+      });
+      vi.setSystemTime(new Date("2026-01-20T00:00:00Z"));
+
+      await expect(
+        createTestCaller().story.reopen({ id: story.id }),
+      ).resolves.toMatchObject({ column: "todo", sprintNumber: "2026-2" });
+      await expect(
+        createTestCaller().story.getById({ id: story.id }),
+      ).resolves.toMatchObject({
+        rollovers: [{ fromSprint: "2026-1", toSprint: "2026-2" }],
+      });
+    });
+
+    it("keeps a reopened issue in a sprint that has not ended", async () => {
+      const project = await setupProject();
+      const story = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Not quite done",
+        column: "done",
+        sprintNumber: "2026-1",
+      });
+
+      await expect(
+        createTestCaller().story.reopen({ id: story.id }),
+      ).resolves.toMatchObject({ column: "todo", sprintNumber: "2026-1" });
+      await expect(
+        createTestCaller().story.getById({ id: story.id }),
+      ).resolves.toMatchObject({ rollovers: [] });
+    });
+  });
+
+  describe("list closed issues", () => {
+    it("lists recently closed issues unless asked for all of them", async () => {
+      const project = await setupProject();
+      const open = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Open",
+      });
+      const old = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Closed long ago",
+        column: "done",
+      });
+      vi.setSystemTime(new Date("2026-01-20T00:00:00Z"));
+      const recent = await createTestCaller().story.create({
+        projectId: project.id,
+        name: "Closed recently",
+        column: "done",
+      });
+
+      const ids = async (closed?: "recent" | "all") =>
+        (await createTestCaller().story.list({ projectId: project.id, closed }))
+          .map((story) => story.id)
+          .sort();
+      await expect(ids()).resolves.toEqual([open.id, recent.id].sort());
+      await expect(ids("recent")).resolves.toEqual([open.id, recent.id].sort());
+      await expect(ids("all")).resolves.toEqual(
+        [open.id, old.id, recent.id].sort(),
+      );
     });
   });
 

@@ -45,11 +45,13 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { closedScopeFor, RECENTLY_CLOSED_DAYS } from "@/lib/closed-issues";
 import { ISSUE_STATUSES, ISSUE_STATUS_KEYS } from "@/lib/status";
 import { formatSprintLabel } from "@/lib/sprint";
 import { isViewIconKey } from "@/lib/view-icons";
 import { api, type RouterOutputs } from "@/trpc/react";
 import type {
+  ViewClosedScope,
   ViewConfiguration,
   ViewIssueField,
   ViewSortField,
@@ -79,6 +81,10 @@ const SORT_OPTIONS: SelectOption[] = [
 const DIRECTION_OPTIONS: SelectOption[] = [
   { value: "desc", label: "Descending" },
   { value: "asc", label: "Ascending" },
+];
+const CLOSED_OPTIONS: SelectOption[] = [
+  { value: "recent", label: `Closed in the last ${RECENTLY_CLOSED_DAYS} days` },
+  { value: "all", label: "All closed issues" },
 ];
 const SCOPE_OPTIONS: SelectOption[] = [
   { value: "personal", label: "My views (only you)" },
@@ -474,6 +480,15 @@ export function ViewSettings({
                         column: value === ANY ? null : value,
                         status: undefined,
                       })
+                    }
+                  />
+                  <SelectField
+                    id="view-closed"
+                    label="Closed issues"
+                    value={closedScopeFor(configuration)}
+                    options={CLOSED_OPTIONS}
+                    onChange={(value) =>
+                      setFilter({ closed: value as ViewClosedScope })
                     }
                   />
                 </div>

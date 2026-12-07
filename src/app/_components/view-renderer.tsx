@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { closedScopeFor } from "@/lib/closed-issues";
 import { ISSUE_STATUS_KEYS, statusLabel } from "@/lib/status";
 import { formatSprintLabel, isPastSprintNumber } from "@/lib/sprint";
 import { api, type RouterOutputs } from "@/trpc/react";
@@ -200,6 +201,7 @@ export function ViewRenderer({
   const listInput = useMemo(() => {
     const params: Parameters<typeof api.story.list.useQuery>[0] = {
       projectId,
+      closed: closedScopeFor(configuration),
     };
     if (filters?.sprintScope) params.sprintScope = filters.sprintScope;
     else if (filters?.sprintNumber) params.sprintNumber = filters.sprintNumber;
@@ -218,7 +220,7 @@ export function ViewRenderer({
       params.sortDirection = sort.direction;
     }
     return params;
-  }, [projectId, filters, configuration.sort]);
+  }, [projectId, filters, configuration]);
   const storiesQuery = api.story.list.useQuery(listInput);
   const membersQuery = api.member.list.useQuery({ projectId });
   const sprintsQuery = api.sprint.listSprints.useQuery({ projectId });
