@@ -329,13 +329,6 @@ export function AppSidebar({ projectId }: { projectId: string }) {
                     active={isActive(`${projectPath}/sprints`)}
                     onNavigate={closeMobile}
                   />
-                  <NavLink
-                    href={`${projectPath}/metrics`}
-                    title="Metrics"
-                    icon={ChartColumnIcon}
-                    active={isActive(`${projectPath}/metrics`)}
-                    onNavigate={closeMobile}
-                  />
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
@@ -351,6 +344,16 @@ export function AppSidebar({ projectId }: { projectId: string }) {
                     active={isActive(`${projectPath}/settings/members`)}
                     onNavigate={closeMobile}
                   />
+                  {/* Metrics are only for project admins and owners. */}
+                  {isManager && (
+                    <NavLink
+                      href={`${projectPath}/metrics`}
+                      title="Metrics"
+                      icon={ChartColumnIcon}
+                      active={isActive(`${projectPath}/metrics`)}
+                      onNavigate={closeMobile}
+                    />
+                  )}
                   <NavLink
                     href={`${projectPath}/settings/project`}
                     title="Settings"
