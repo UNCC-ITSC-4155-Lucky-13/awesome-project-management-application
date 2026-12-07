@@ -78,6 +78,13 @@
       "when": 1796614747829,
       "tag": "0010_metrics_story_history",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796660997786,
+      "tag": "0011_done_means_closed",
+      "breakpoints": true
     }
   ]
 }

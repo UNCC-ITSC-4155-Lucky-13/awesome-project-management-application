@@ -37,6 +37,7 @@ export const viewFiltersSchema = z.object({
   assigneeId: z.string().nullable().optional(),
   column: z.string().nullable().optional(),
   status: z.string().nullable().optional(),
+  closed: z.enum(["recent", "all"]).nullable().optional(),
 });
 export type ViewFilters = z.infer<typeof viewFiltersSchema>;
 

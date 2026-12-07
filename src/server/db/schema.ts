@@ -328,8 +328,8 @@ export const sessionRelations = relations(session, ({ one }) => ({
 }));
 
 /**
- * Why an issue was closed. Closing is separate from the Done status: an issue
- * can be closed as not planned from any status.
+ * Why an issue was closed. Done means closed: every issue in the Done status
+ * is closed, as completed or as not planned, and every closed issue is Done.
  */
 export const issueCloseReason = pgEnum("issue_close_reason", [
   "completed",
@@ -365,7 +365,7 @@ export const stories = pgTable(
       .$defaultFn(() => new Date())
       .notNull(),
     updatedAt: d.timestamp({ withTimezone: true }).$onUpdate(() => new Date()),
-    /** Set when the issue is closed. Closed issues leave boards and sprints. */
+    /** Set when the issue is closed, which is exactly when it is in Done. */
     closedAt: d.timestamp({ withTimezone: true }),
     closeReason: issueCloseReason(),
   }),
@@ -561,6 +561,9 @@ export type ViewSort =
 /** Which sprints a view shows, measured from today. */
 export type ViewSprintScope = "current" | "upcoming" | "none";
 
+/** Whether a view shows every closed issue or only recently closed ones. */
+export type ViewClosedScope = "recent" | "all";
+
 export type ViewFilters = {
   sprintNumber?: string | null;
   sprintScope?: ViewSprintScope | null;
@@ -568,6 +571,8 @@ export type ViewFilters = {
   assigneeId?: string | null;
   column?: string | null;
   status?: string | null;
+  /** Unset uses the view's default. See `closedScopeFor`. */
+  closed?: ViewClosedScope | null;
 };
 
 export type ViewConfiguration = {

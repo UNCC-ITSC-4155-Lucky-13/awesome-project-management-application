@@ -23,10 +23,19 @@ type Member = RouterOutputs["member"]["list"][number];
 
 /** An issue with board edits applied, for showing them before they save. */
 function withChanges<
-  T extends Pick<Story, "id" | "column" | "sprintNumber" | "assignees">,
+  T extends Pick<
+    Story,
+    "id" | "column" | "sprintNumber" | "assignees" | "closedAt" | "closeReason"
+  >,
 >(issue: T, changes: IssueChanges, members: Member[]): T {
   const next = { ...issue };
-  if (changes.column !== undefined) next.column = changes.column;
+  if (changes.column !== undefined && changes.column !== issue.column) {
+    next.column = changes.column;
+    // Done means closed: the server closes or reopens the issue to match.
+    const done = changes.column === "done";
+    next.closedAt = done ? new Date() : null;
+    next.closeReason = done ? "completed" : null;
+  }
   if (changes.sprintNumber !== undefined) {
     next.sprintNumber = changes.sprintNumber;
   }

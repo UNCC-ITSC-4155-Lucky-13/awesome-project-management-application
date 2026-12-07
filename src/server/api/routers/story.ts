@@ -4,12 +4,15 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
+import { millisecondsInDay } from "date-fns/constants";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -25,6 +28,7 @@ import {
   scheduleHorizon,
   withSprint,
 } from "@/server/lib/sprints";
+import { RECENTLY_CLOSED_DAYS } from "@/lib/closed-issues";
 import { ISSUE_STATUS_KEYS } from "@/lib/status";
 import {
   comments,
@@ -126,6 +130,10 @@ export const storyRouter = createTRPCRouter({
             column: input.column,
             sprintNumber: input.sprintNumber,
             lastMovedAt: new Date(),
+            // Done means closed.
+            ...(input.column === "done"
+              ? { closedAt: new Date(), closeReason: "completed" as const }
+              : {}),
           })
           .returning();
 
@@ -246,20 +254,29 @@ export const storyRouter = createTRPCRouter({
         rejectPastSprint(sprintNumber, assignmentSprints, ctx.now);
       }
       return await ctx.db.transaction(async (tx) => {
-        // Closed issues stay where they were, like prepareProject leaves them.
-        const nextSprint = story.closedAt
-          ? sprintNumber
-          : rolloverAssignment(
-              sprintNumber,
-              input.column ?? story.column,
-              assignmentSprints,
-              ctx.currentSprint,
-              ctx.now,
-            );
+        const column = input.column ?? story.column;
+        // Done issues stay where they were, like prepareProject leaves them.
+        const nextSprint = rolloverAssignment(
+          sprintNumber,
+          column,
+          assignmentSprints,
+          ctx.currentSprint,
+          ctx.now,
+        );
         const finalUpdate: Partial<typeof stories.$inferInsert> = {
           ...updateData,
           sprintNumber: nextSprint,
         };
+        // Done means closed, so moving into or out of Done closes or reopens.
+        const closing = column === "done" && !story.closedAt;
+        const reopening = column !== "done" && Boolean(story.closedAt);
+        if (closing) {
+          finalUpdate.closedAt = new Date();
+          finalUpdate.closeReason = "completed";
+        } else if (reopening) {
+          finalUpdate.closedAt = null;
+          finalUpdate.closeReason = null;
+        }
         // Reopening work that sits in an ended sprint moves it forward.
         if (sprintNumber && nextSprint && nextSprint !== sprintNumber) {
           await tx.insert(storyRollovers).values({
@@ -294,14 +311,19 @@ export const storyRouter = createTRPCRouter({
           updatedStory!.sprintNumber !== story.sprintNumber ||
           updatedStory!.storyPoints !== story.storyPoints
         ) {
-          await recordStoryHistory(tx, [id], "updated", ctx.session.user.id);
+          await recordStoryHistory(
+            tx,
+            [id],
+            closing ? "closed" : reopening ? "reopened" : "updated",
+            ctx.session.user.id,
+          );
         }
 
         return withSprint(updatedStory!, assignmentSprints);
       });
     }),
 
-  /** Closes an issue. Closed issues stay in the project but leave boards. */
+  /** Closes an issue, which moves it to Done. */
   close: protectedProcedure
     .input(
       z.object({
@@ -311,38 +333,77 @@ export const storyRouter = createTRPCRouter({
     )
     .use(projectMiddleware)
     .mutation(async ({ ctx, input }) => {
+      const story = await ctx.db.query.stories.findFirst({
+        where: eq(stories.id, input.id),
+      });
+      // Someone may have deleted it while this request waited for the lock.
+      if (!story) throw new TRPCError({ code: "NOT_FOUND" });
+      const now = new Date();
       const [closed] = await ctx.db
         .update(stories)
-        .set({ closedAt: new Date(), closeReason: input.reason })
+        .set({
+          column: "done",
+          closedAt: now,
+          closeReason: input.reason,
+          ...(story.column === "done" ? {} : { lastMovedAt: now }),
+        })
         .where(eq(stories.id, input.id))
         .returning();
-      if (!closed) throw new TRPCError({ code: "NOT_FOUND" });
       await recordStoryHistory(
         ctx.db,
-        [closed.id],
+        [input.id],
         "closed",
         ctx.session.user.id,
       );
-      return closed;
+      return closed!;
     }),
 
+  /**
+   * Reopens an issue, which moves it out of Done to Todo. An issue in a sprint
+   * that has ended moves to the current sprint, like any unfinished work.
+   */
   reopen: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .use(projectMiddleware)
     .mutation(async ({ ctx, input }) => {
+      const story = await ctx.db.query.stories.findFirst({
+        where: eq(stories.id, input.id),
+      });
+      // Someone may have deleted it while this request waited for the lock.
+      if (!story) throw new TRPCError({ code: "NOT_FOUND" });
+      const sprintNumber = rolloverAssignment(
+        story.sprintNumber,
+        "todo",
+        ctx.sprints,
+        ctx.currentSprint,
+        ctx.now,
+      );
+      if (story.sprintNumber && sprintNumber !== story.sprintNumber) {
+        await ctx.db.insert(storyRollovers).values({
+          storyId: story.id,
+          projectId: story.projectId,
+          fromSprint: story.sprintNumber,
+          toSprint: sprintNumber!,
+        });
+      }
       const [reopened] = await ctx.db
         .update(stories)
-        .set({ closedAt: null, closeReason: null })
+        .set({
+          column: "todo",
+          sprintNumber,
+          closedAt: null,
+          closeReason: null,
+          lastMovedAt: new Date(),
+        })
         .where(eq(stories.id, input.id))
         .returning();
-      if (!reopened) throw new TRPCError({ code: "NOT_FOUND" });
       await recordStoryHistory(
         ctx.db,
-        [reopened.id],
+        [input.id],
         "reopened",
         ctx.session.user.id,
       );
-      return reopened;
+      return reopened!;
     }),
 
   list: protectedProcedure
@@ -355,7 +416,8 @@ export const storyRouter = createTRPCRouter({
         /** A user ID, "me" for the caller, or null for unassigned issues. */
         assigneeId: z.string().nullable().optional(),
         column: z.string().optional(),
-        includeClosed: z.boolean().optional(),
+        /** Closed issues to include: all of them, or (the default) recent ones. */
+        closed: z.enum(["recent", "all"]).optional(),
         sort: z.enum(["createdAt", "lastMovedAt", "storyPoints"]).optional(),
         sortDirection: z.enum(["asc", "desc"]).optional(),
       }),
@@ -363,8 +425,14 @@ export const storyRouter = createTRPCRouter({
     .use(projectMiddleware)
     .query(async ({ ctx, input }) => {
       let whereClause = eq(stories.projectId, input.projectId);
-      if (!input.includeClosed) {
-        whereClause = and(whereClause, isNull(stories.closedAt))!;
+      if (input.closed !== "all") {
+        const since = new Date(
+          ctx.now.getTime() - RECENTLY_CLOSED_DAYS * millisecondsInDay,
+        );
+        whereClause = and(
+          whereClause,
+          or(isNull(stories.closedAt), gte(stories.closedAt, since)),
+        )!;
       }
       if (input.sprintScope === "none") {
         whereClause = and(whereClause, isNull(stories.sprintNumber))!;

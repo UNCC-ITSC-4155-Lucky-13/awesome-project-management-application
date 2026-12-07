@@ -131,12 +131,13 @@ describe("metrics router", () => {
 
   it("records a history snapshot for each tracked change", async () => {
     const { a, b, c } = await seedTwoSprints();
+    // Moving into Done closes the issue and moving out reopens it.
     expect((await history(a.id)).map((row) => row.kind)).toEqual([
       "created",
       "updated",
-      "updated",
-      "updated",
-      "updated",
+      "closed",
+      "reopened",
+      "closed",
       "updated",
     ]);
     expect((await history(b.id)).map((row) => row.kind)).toEqual([

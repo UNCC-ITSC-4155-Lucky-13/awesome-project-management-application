@@ -201,7 +201,8 @@ export function SprintPlanner() {
   const [target, setTarget] = useState<Date | null>(null);
   const [ready, setReady] = useState(false);
 
-  const issuesQuery = api.story.list.useQuery({ projectId });
+  // Every closed issue, so ended sprints keep their finished work.
+  const issuesQuery = api.story.list.useQuery({ projectId, closed: "all" });
   const sprintsQuery = api.sprint.listSprints.useQuery(
     { projectId, ...range },
     { placeholderData: keepPreviousData },
@@ -218,7 +219,7 @@ export function SprintPlanner() {
   const wide = useMediaQuery("(min-width: 64rem)");
   const [backlogFilter, setBacklogFilter] = useBacklogFilter(projectId);
   const backlog = applyBacklogFilter(
-    issues.filter((issue) => issue.sprintNumber === null),
+    issues.filter((issue) => issue.sprintNumber === null && !issue.closedAt),
     backlogFilter,
   );
   const currentSprintNumber = currentQuery.data?.sprintNumber;
