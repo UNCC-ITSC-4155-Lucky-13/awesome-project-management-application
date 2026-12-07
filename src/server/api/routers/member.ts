@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import type { db } from "@/server/db";
+import { recordStoryHistory } from "@/server/lib/story-history";
 import {
   projectMembers,
   stories,
@@ -173,7 +174,7 @@ export const memberRouter = createTRPCRouter({
 
         // Issues keep only current members as assignees, so saving them later
         // does not fail project-membership validation.
-        await tx
+        const unassigned = await tx
           .delete(storyAssignees)
           .where(
             and(
@@ -186,7 +187,14 @@ export const memberRouter = createTRPCRouter({
                   .where(eq(stories.projectId, input.projectId)),
               ),
             ),
-          );
+          )
+          .returning({ storyId: storyAssignees.storyId });
+        await recordStoryHistory(
+          tx,
+          unassigned.map((row) => row.storyId),
+          "unassigned",
+          ctx.session.user.id,
+        );
 
         await tx
           .delete(projectMembers)

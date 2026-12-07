@@ -18,6 +18,7 @@ import {
   type ScheduleChange,
   type Sprint,
 } from "./sprints";
+import { recordStoryHistory } from "./story-history";
 
 export type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Project = typeof projects.$inferSelect;
@@ -81,6 +82,13 @@ export async function prepareProject(
             toSprint: currentSprint.sprintNumber,
             rolledAt: now,
           })),
+        );
+        await recordStoryHistory(
+          tx,
+          rolled.map((story) => story.id),
+          "rolled_over",
+          null,
+          now,
         );
       }
     }
@@ -156,6 +164,7 @@ export async function changeSchedule(
   settings: { sprintStartDate?: Date | null; sprintDuration?: number },
   applyTo: "current" | "next" | undefined,
   now: Date,
+  actorId: string,
 ) {
   const anchor =
     settings.sprintStartDate === undefined
@@ -236,11 +245,15 @@ export async function changeSchedule(
       ],
       set: { durationWeeks: change.durationWeeks },
     });
+  let cleared: { id: string }[] = [];
   if (!anchor) {
-    await tx
+    cleared = await tx
       .update(stories)
       .set({ sprintNumber: null })
-      .where(eq(stories.projectId, project.id));
+      .where(
+        and(eq(stories.projectId, project.id), isNotNull(stories.sprintNumber)),
+      )
+      .returning({ id: stories.id });
   } else {
     const assigned = await tx
       .select({ sprintNumber: stories.sprintNumber })
@@ -259,16 +272,24 @@ export async function changeSchedule(
     const horizon = new Date(Date.UTC(year + 1, 0, 1));
     const before = calculateSprints(changes, horizon, now);
     const after = calculateSprints(afterChanges, horizon, now);
-    const cleared = clashingSprintNumbers(before, after);
-    if (cleared.length)
-      await tx
+    const clashing = clashingSprintNumbers(before, after);
+    if (clashing.length)
+      cleared = await tx
         .update(stories)
         .set({ sprintNumber: null })
         .where(
           and(
             eq(stories.projectId, project.id),
-            inArray(stories.sprintNumber, cleared),
+            inArray(stories.sprintNumber, clashing),
           ),
-        );
+        )
+        .returning({ id: stories.id });
   }
+  await recordStoryHistory(
+    tx,
+    cleared.map((story) => story.id),
+    "sprint_cleared",
+    actorId,
+    now,
+  );
 }

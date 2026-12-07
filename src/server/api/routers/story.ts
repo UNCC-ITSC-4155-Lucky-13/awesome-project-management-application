@@ -19,6 +19,7 @@ import {
   rolloverAssignment,
   validateSprint,
 } from "@/server/lib/project-sprints";
+import { recordStoryHistory } from "@/server/lib/story-history";
 import {
   calculateSprints,
   scheduleHorizon,
@@ -136,6 +137,12 @@ export const storyRouter = createTRPCRouter({
             })),
           );
         }
+        await recordStoryHistory(
+          tx,
+          [newStory!.id],
+          "created",
+          ctx.session.user.id,
+        );
 
         return withSprint(newStory!, assignmentSprints);
       });
@@ -281,6 +288,14 @@ export const storyRouter = createTRPCRouter({
               .values(assigneeIds.map((userId) => ({ storyId: id, userId })));
           }
         }
+        if (
+          assigneeIds ||
+          updatedStory!.column !== story.column ||
+          updatedStory!.sprintNumber !== story.sprintNumber ||
+          updatedStory!.storyPoints !== story.storyPoints
+        ) {
+          await recordStoryHistory(tx, [id], "updated", ctx.session.user.id);
+        }
 
         return withSprint(updatedStory!, assignmentSprints);
       });
@@ -302,6 +317,12 @@ export const storyRouter = createTRPCRouter({
         .where(eq(stories.id, input.id))
         .returning();
       if (!closed) throw new TRPCError({ code: "NOT_FOUND" });
+      await recordStoryHistory(
+        ctx.db,
+        [closed.id],
+        "closed",
+        ctx.session.user.id,
+      );
       return closed;
     }),
 
@@ -315,6 +336,12 @@ export const storyRouter = createTRPCRouter({
         .where(eq(stories.id, input.id))
         .returning();
       if (!reopened) throw new TRPCError({ code: "NOT_FOUND" });
+      await recordStoryHistory(
+        ctx.db,
+        [reopened.id],
+        "reopened",
+        ctx.session.user.id,
+      );
       return reopened;
     }),
 
